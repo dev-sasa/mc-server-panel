@@ -144,25 +144,25 @@ async function runImport(file, name) {
     importJob.result = await detect();
   } finally { await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {}); }
 }
-app.post('/api/server/import', importUpload.single('file'), wrap(async (req, res) => {
-  const f = req.file;
-  const cleanup = () => (f ? fsp.rm(f.path, { force: true }).catch(() => {}) : null);
-  try {
-    if (!f) throw httpError(400, 'Keine Datei empfangen');
-    const name = path.basename(String(f.originalname));
-    if (!/\.(zip|tar\.gz|tgz)$/i.test(name)) throw httpError(400, 'Nur .zip, .tar.gz und .tgz sind möglich');
-    if (S.proc) throw httpError(409, 'Bitte zuerst den Server stoppen');
-    if (S.restoring || S.backupBusy || S.installBusy) throw httpError(409, 'Es läuft gerade ein Backup, eine Wiederherstellung oder eine Installation – bitte warten.');
-  } catch (e) { await cleanup(); throw e; }
-  const name = path.basename(String(f.originalname));
+// Startet die Verarbeitung (prüfen, entpacken, erkennen) im Hintergrund. Wirft, wenn gerade etwas anderes läuft. Die Datei wird danach gelöscht.
+function startImport(filePath, name, ctx) {
+  if (!/\.(zip|tar\.gz|tgz)$/i.test(name)) throw httpError(400, 'Nur .zip, .tar.gz und .tgz sind möglich');
+  if (S.proc) throw httpError(409, 'Bitte zuerst den Server stoppen');
+  if (S.restoring || S.backupBusy || S.installBusy) throw httpError(409, 'Es läuft gerade ein Backup, eine Wiederherstellung oder eine Installation – bitte warten.');
   S.restoring = true; S.backupBusy = true;
   importJob = { name, state: 'running', step: 'check', startedAt: Date.now(), error: '', result: null, hadOld: '' };
   const job = importJob;
   pushLog(`[Panel] Server-Upload ${name} wird verarbeitet …`);
-  runImport(f.path, name)
-    .then(() => { job.state = 'done'; audit(ctxOf(req), 'server_import', `${name}${job.hadOld ? ' (alter Server-Ordner: ' + path.basename(job.hadOld) + ')' : ''}`); pushLog('[Panel] Server-Upload fertig: ' + name); })
+  runImport(filePath, name)
+    .then(() => { job.state = 'done'; audit(ctx, 'server_import', `${name}${job.hadOld ? ' (alter Server-Ordner: ' + path.basename(job.hadOld) + ')' : ''}`); pushLog('[Panel] Server-Upload fertig: ' + name); })
     .catch((e) => { job.state = 'error'; job.error = e.message || 'Fehlgeschlagen'; pushLog('[Panel] Server-Upload fehlgeschlagen: ' + job.error); })
-    .finally(() => { S.restoring = false; S.backupBusy = false; cleanup(); });
+    .finally(() => { S.restoring = false; S.backupBusy = false; fsp.rm(filePath, { force: true }).catch(() => {}); });
+}
+app.post('/api/server/import', importUpload.single('file'), wrap(async (req, res) => {
+  const f = req.file;
+  if (!f) throw httpError(400, 'Keine Datei empfangen');
+  try { startImport(f.path, path.basename(String(f.originalname)), ctxOf(req)); }
+  catch (e) { await fsp.rm(f.path, { force: true }).catch(() => {}); throw e; }
   res.json({ ok: true, started: true });
 }));
 app.get('/api/server/import-status', (req, res) => res.json(importJob || { state: 'idle' }));
@@ -178,3 +178,5 @@ app.post('/api/password', wrap(async (req, res) => {
   clearSessionCookie(req, res);
   res.json({ ok: true });
 }));
+
+module.exports = { startImport };

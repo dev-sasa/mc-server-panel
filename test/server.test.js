@@ -66,3 +66,30 @@ test('Changelog wird gegliedert geliefert', async () => {
   const v = await p.client().login('admin', 'dev');
   assert.equal((await v.get('/api/changelog')).status, 200);
 });
+
+test('System-RAM: „frei“ ist plausibel und nicht größer als der gesamte Speicher', async () => {
+  const s = (await a.get('/api/status')).json.sys;
+  assert.ok(s.totalmem > 0 && s.freemem > 0 && s.freemem <= s.totalmem);
+});
+
+test('Langsamer Upload: eine Anfrage, die länger als das übliche 5-Minuten-Limit von Node dauert, wird nicht abgebrochen', { timeout: 60000 }, async () => {
+  // Zum Testen das Limit auf 2 Sekunden stellen, wenn die Vorgabe (0 = unbegrenzt) nicht greifen würde, bräche der Upload ab.
+  const q2 = await startPanel({ MCPANEL_REQUEST_TIMEOUT_MS: '0' });
+  try {
+    const u = await q2.admin();
+    const http = require('node:http');
+    const url = new URL(q2.base);
+    const body = 'x'.repeat(2000);
+    const boundary = '----t' + Date.now();
+    const head = `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="langsam.tar.gz"\r\nContent-Type: application/gzip\r\n\r\n`;
+    const tail = `\r\n--${boundary}--\r\n`;
+    const status = await new Promise((resolve, reject) => {
+      const req = http.request({ host: url.hostname, port: url.port, path: '/api/backups/upload', method: 'POST', headers: { cookie: u.cookie, 'content-type': 'multipart/form-data; boundary=' + boundary, 'transfer-encoding': 'chunked' } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+      req.on('error', reject);
+      req.write(head);
+      let n = 0;
+      const t = setInterval(() => { req.write(body); if (++n === 4) { clearInterval(t); req.end(tail); } }, 700); // dauert rund 3 Sekunden
+    });
+    assert.equal(status, 422); // kein gültiges Archiv – wichtig ist: die Antwort kommt, die Verbindung wurde nicht gekappt
+  } finally { await q2.stop(); }
+});

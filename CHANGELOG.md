@@ -7,12 +7,15 @@ All notable changes to this project are listed here. The format is based on [Kee
 ## [Unreleased]
 
 ### Fixed
+- **Large uploads stopped after five minutes** (for example at 66% of a 2.3 GB backup): Node.js ends a request after 300 seconds by default. The panel now lifts this limit for receiving data (`MCPANEL_REQUEST_TIMEOUT_MS` sets it again).
+- The "System RAM" tile showed almost "full" on Linux because the file cache counted as used. It now uses the truly available memory (`MemAvailable`, like the "available" column of `free -h`).
 - The console filled up every 30 seconds with "Unknown or incomplete command" and "tps<--[HERE]" when the server does not know `tps` (for example Fabric with a new Minecraft). Newer versions write command responses to the log with the prefix "System chat:", which the detection did not understand. The panel now switches to `tick query` and hides the responses. If the format is not recognized at all, it stops asking after three attempts.
 
 ### Added
 - **Upload a server ("first upload"):** On the "Install" page you upload a complete server as `.zip`, `.tar.gz` or `.tgz`. The panel verifies the archive (no unsafe paths or symlinks), extracts it in the background, uses a single root folder as the server folder automatically, detects start file, software and version and asks whether to apply them. An existing server folder is kept as `server.before-import`.
 
 ### Changed
+- **Faster, resumable uploads:** "Upload backup" and "Upload server" now split the file into 16 MB blocks and send four at a time in parallel. Failed blocks are retried automatically, and an interrupted upload resumes where it stopped when you select the same file again. Speed gains appear when a single connection is the bottleneck (for example Cloudflare or a long route); the line itself remains the limit.
 - **Large backups:** Restoring now runs in the background on the server. The page shows a progress display with elapsed time and polls the status instead of holding a single long request open, which often dropped for several GB ("Failed to fetch"). You can close the window or reload the page and the status stays visible. The contents list of large archives is also read in the background. Backups and server start are blocked while it runs.
 - **Backups from other panels** (for example with UUID names, where the files are directly in the archive instead of in a `server` folder) can be uploaded and restored fully or partly. Foreign archives are checked for unsafe paths and symlinks first; the old state is kept as `server.before-restore`.
 - Backup uploads are faster after the transfer: the panel checks the archive in one pass instead of three and renames the file instead of copying it. The check also no longer fails on archives with an extremely large number of files.

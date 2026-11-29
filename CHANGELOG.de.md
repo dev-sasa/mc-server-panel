@@ -7,12 +7,15 @@ Alle wichtigen Änderungen an diesem Projekt stehen hier. Das Format orientiert 
 ## [Unveröffentlicht]
 
 ### Behoben
+- **Große Uploads brachen nach fünf Minuten ab** (zum Beispiel bei 66 % eines 2,3-GB-Backups): Node.js beendet eine Anfrage standardmäßig nach 300 Sekunden. Das Panel setzt dieses Limit für das Empfangen jetzt außer Kraft (`MCPANEL_REQUEST_TIMEOUT_MS` stellt es wieder ein).
+- Die Kachel „System-RAM“ zeigte unter Linux fast „voll“, weil der Datei-Cache als belegt zählte. Sie nutzt jetzt den wirklich verfügbaren Speicher (`MemAvailable`, wie die Spalte „available“ bei `free -h`).
 - Die Konsole füllte sich alle 30 Sekunden mit „Unknown or incomplete command“ und „tps<--[HERE]“, wenn der Server kein `tps` kennt (zum Beispiel Fabric mit neuem Minecraft). Neuere Versionen schreiben Befehlsantworten mit dem Vorsatz „System chat:“ ins Log, das hat die Erkennung nicht verstanden. Jetzt schaltet das Panel auf `tick query` um und blendet die Antworten aus. Wird das Format gar nicht erkannt, fragt es nach drei Versuchen nicht mehr nach.
 
 ### Hinzugefügt
 - **Server hochladen („First Upload“):** Auf der Seite „Installation“ lädst du einen kompletten Server als `.zip`, `.tar.gz` oder `.tgz` hoch. Das Panel prüft das Archiv (keine unsicheren Pfade oder Symlinks), entpackt es im Hintergrund, nimmt einen einzelnen Wurzelordner automatisch als Server-Ordner, erkennt Start-Datei, Software und Version und fragt, ob es sie übernehmen soll. Ein vorhandener Server-Ordner bleibt als `server.before-import` erhalten.
 
 ### Geändert
+- **Schnellere, fortsetzbare Uploads:** „Backup hochladen“ und „Server hochladen“ teilen die Datei in 16-MB-Blöcke und senden vier gleichzeitig. Fehlgeschlagene Blöcke werden automatisch wiederholt, ein unterbrochener Upload macht beim erneuten Auswählen derselben Datei dort weiter. Schneller wird es, wenn eine einzelne Verbindung der Engpass ist (z. B. Cloudflare oder weite Strecke); die Leitung selbst bleibt die Grenze.
 - **Große Backups:** Das Wiederherstellen läuft jetzt im Hintergrund auf dem Server. Die Seite zeigt eine Fortschrittsanzeige mit Laufzeit und fragt den Stand ab, statt eine einzige lange Anfrage offen zu halten, die bei mehreren GB gern abriss („Failed to fetch“). Man kann das Fenster schließen oder die Seite neu laden, der Stand bleibt sichtbar. Die Inhaltsliste großer Archive wird ebenfalls im Hintergrund gelesen. Währenddessen sind Backups und Serverstart gesperrt.
 - **Backups anderer Panels** (zum Beispiel mit UUID-Namen, bei denen die Dateien direkt im Archiv liegen statt in einem Ordner `server`) lassen sich hochladen und ganz oder teilweise wiederherstellen. Fremde Archive werden vorher auf unsichere Pfade und Symlinks geprüft; der alte Stand bleibt als `server.before-restore` erhalten.
 - Der Upload von Backups ist nach dem Hochladen schneller: Das Panel prüft das Archiv in einem Durchgang statt in drei und benennt die Datei um, statt sie zu kopieren. Außerdem scheitert die Prüfung nicht mehr bei Archiven mit extrem vielen Dateien.

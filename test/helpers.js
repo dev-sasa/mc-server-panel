@@ -23,6 +23,7 @@ class Client {
     const opt = { method, headers: { ...headers }, redirect: 'manual' };
     if (this.cookie) opt.headers.cookie = this.cookie;
     if (body instanceof FormData) opt.body = body;
+    else if (Buffer.isBuffer(body)) { opt.headers['content-type'] = 'application/octet-stream'; opt.body = body; }
     else if (body !== undefined) { opt.headers['content-type'] = 'application/json'; opt.body = JSON.stringify(body); }
     const res = await fetch(this.base + url, opt);
     const setCookie = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [res.headers.get('set-cookie')].filter(Boolean);

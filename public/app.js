@@ -2337,44 +2337,87 @@ $('#ibRead').onclick = async () => { try { await api('POST', '/api/me/inbox/read
 $('#ibClear').onclick = async () => { try { await api('DELETE', '/api/me/inbox'); } catch {} ib.items = []; ib.unread = 0; renderBell(); renderInbox(); };
 $('#ibSettings').onclick = () => { closeInbox(); showTab('account'); };
 
+
+/* ---------- Upload in Stücken (parallel, mit Wiederholung und Fortsetzen) ---------- */
+// ui: { onProgress(loaded, total, bytesPerSec), onStatus(text) }. Gibt das Ergebnis von /finish zurück. cancel() bricht ab.
+function chunkedUpload(file, kind, ui) {
+  const PAR = 4, TRIES = 6;
+  const key = `mcp_up_${kind}_${file.name}_${file.size}_${file.lastModified}`;
+  const xhrs = new Set();
+  let cancelled = false;
+  const sendChunk = (id, i, blob, onBytes) => new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest(); xhrs.add(xhr);
+    let last = 0;
+    xhr.upload.onprogress = (e) => { onBytes(e.loaded - last); last = e.loaded; };
+    xhr.onload = () => { xhrs.delete(xhr); if (xhr.status >= 200 && xhr.status < 300) return resolve(); onBytes(-last); let m = ''; try { m = JSON.parse(xhr.responseText).error; } catch {} const err = new Error(m || 'Status ' + xhr.status); err.status = xhr.status; reject(err); };
+    xhr.onerror = () => { xhrs.delete(xhr); onBytes(-last); reject(new Error('Verbindung unterbrochen')); };
+    xhr.onabort = () => { xhrs.delete(xhr); reject(Object.assign(new Error('abgebrochen'), { aborted: true })); };
+    xhr.open('PUT', `/api/uploads/${id}/${i}`); xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.send(blob);
+  });
+  const promise = (async () => {
+    ui.onStatus(t('wird gestartet …'));
+    let up;
+    let saved = null; try { saved = localStorage.getItem(key); } catch {}
+    if (saved) { try { up = await api('GET', '/api/uploads/' + saved); } catch { up = null; } }
+    if (!up) up = await api('POST', '/api/uploads', { kind, name: file.name, size: file.size });
+    try { localStorage.setItem(key, up.id); } catch {}
+    const chunk = up.chunk, total = Math.ceil(file.size / chunk);
+    const got = new Set(up.got);
+    const todo = []; for (let i = 0; i < total; i++) if (!got.has(i)) todo.push(i);
+    let loaded = Math.min(file.size, got.size * chunk);
+    const t0 = Date.now(), base = loaded;
+    const bump = (d) => { loaded += d; ui.onProgress(Math.min(loaded, file.size), file.size, Math.max(0, (loaded - base) / ((Date.now() - t0) / 1000 || 1))); };
+    ui.onProgress(loaded, file.size, 0);
+    let fatal = null;
+    const worker = async () => {
+      while (todo.length && !cancelled && !fatal) {
+        const i = todo.shift();
+        const blob = file.slice(i * chunk, Math.min(file.size, (i + 1) * chunk));
+        for (let tryN = 1; ; tryN++) {
+          try { await sendChunk(up.id, i, blob, bump); break; }
+          catch (e) {
+            if (e.aborted || cancelled) return;
+            if ((e.status && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) || tryN >= TRIES) { fatal = e; return; }
+            ui.onStatus(`${t('Verbindungsproblem, neuer Versuch …')} (${tryN}/${TRIES - 1})`);
+            await new Promise((r) => setTimeout(r, 1000 * tryN));
+          }
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(PAR, todo.length || 1) }, worker));
+    if (cancelled) throw Object.assign(new Error('abgebrochen'), { aborted: true });
+    if (fatal) throw fatal;
+    ui.onStatus(t('wird geprüft …'));
+    const r = await api('POST', `/api/uploads/${up.id}/finish`, {});
+    try { localStorage.removeItem(key); } catch {}
+    return r;
+  })();
+  promise.cancel = () => { cancelled = true; xhrs.forEach((x) => x.abort()); try { const id = localStorage.getItem(key); localStorage.removeItem(key); if (id) api('DELETE', '/api/uploads/' + id).catch(() => {}); } catch {} };
+  return promise;
+}
+
 /* ---------- Backup hochladen ---------- */
-let bkUpXhr = null;
+let bkUp = null;
 function uploadBackup(file) {
-  if (bkUpXhr) { toast('Es läuft schon ein Upload.', 'err'); return; }
+  if (bkUp) { toast('Es läuft schon ein Upload.', 'err'); return; }
   if (!/\.(tar\.gz|tgz)$/i.test(file.name)) { toast('Nur Dateien im Format .tar.gz (oder .tgz) sind möglich.', 'err'); return; }
   const box = $('#bkUpBox'), bar = $('#bkUpBar'), label = $('#bkUpLabel');
-  const fd = new FormData(); fd.append('file', file);
-  const t0 = Date.now();
-  box.classList.remove('hidden', 'err'); bar.parentElement.classList.remove('hidden'); bar.style.width = '0%'; label.textContent = `${file.name} – ${t('wird gestartet …')}`;
-  $('#bkUpCancel').textContent = t('Abbrechen');
-  const xhr = bkUpXhr = new XMLHttpRequest();
-  const done = () => { bkUpXhr = null; box.classList.add('hidden'); };
-  // Fehler bleiben stehen, bis man sie schließt (eine Meldung, die nach Sekunden verschwindet, wird leicht übersehen)
-  const fail = (msg) => { bkUpXhr = null; box.classList.add('err'); bar.parentElement.classList.add('hidden'); label.textContent = '⚠ ' + file.name + ' – ' + t(msg); $('#bkUpCancel').textContent = t('Schließen'); };
-  xhr.upload.onprogress = (e) => {
-    if (!e.lengthComputable) return;
-    const pct = Math.min(100, (e.loaded / e.total) * 100), sec = (Date.now() - t0) / 1000 || 1;
-    bar.style.width = pct.toFixed(1) + '%';
-    label.textContent = pct >= 100 ? `${file.name} – ${t('wird geprüft …')}` : `${file.name} – ${pct.toFixed(0)} % (${fmtBytes(e.loaded)} / ${fmtBytes(e.total)}, ${fmtBytes(e.loaded / sec)}/s)`;
-  };
-  xhr.onload = () => {
-    let r = {}; try { r = JSON.parse(xhr.responseText); } catch {}
-    if (xhr.status === 401) { done(); return showLogin(); }
-    if (xhr.status >= 200 && xhr.status < 300) { done(); toast(t('Backup hochgeladen:') + ' ' + r.name); loadBackups(); }
-    else fail(r.error || (xhr.status === 413 ? 'Die Datei ist zu groß für den Webserver davor (zum Beispiel nginx: client_max_body_size erhöhen).' : 'Upload fehlgeschlagen (Status ' + xhr.status + ').'));
-  };
-  xhr.onerror = () => fail('Verbindung unterbrochen. Bei großen Dateien hinter einem Reverse-Proxy liegt es oft an dessen Größenlimit oder Zeitlimit.');
-  xhr.onabort = () => { done(); toast('Upload abgebrochen.'); };
-  xhr.open('POST', '/api/backups/upload');
-  xhr.send(fd);
+  box.classList.remove('hidden', 'err'); bar.parentElement.classList.remove('hidden'); bar.style.width = '0%'; $('#bkUpCancel').textContent = t('Abbrechen');
+  const fail = (msg) => { bkUp = null; box.classList.add('err'); bar.parentElement.classList.add('hidden'); label.textContent = '⚠ ' + file.name + ' – ' + t(msg); $('#bkUpCancel').textContent = t('Schließen'); };
+  const p = bkUp = chunkedUpload(file, 'backup', {
+    onStatus: (s) => { label.textContent = `${file.name} – ${s}`; },
+    onProgress: (l, tot, sp) => { const pct = (l / tot) * 100; bar.style.width = pct.toFixed(1) + '%'; label.textContent = `${file.name} – ${pct.toFixed(0)} % (${fmtBytes(l)} / ${fmtBytes(tot)}, ${fmtBytes(sp)}/s)`; },
+  });
+  p.then((r) => { bkUp = null; box.classList.add('hidden'); toast(t('Backup hochgeladen:') + ' ' + r.name); loadBackups(); })
+    .catch((e) => { if (e.aborted) { bkUp = null; box.classList.add('hidden'); toast('Upload abgebrochen.'); } else fail(e.message || 'Upload fehlgeschlagen'); });
 }
 $('#bkUpload').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) uploadBackup(f); };
-$('#bkUpCancel').onclick = () => { if (bkUpXhr) bkUpXhr.abort(); else $('#bkUpBox').classList.add('hidden'); };
+$('#bkUpCancel').onclick = () => { if (bkUp) bkUp.cancel(); else $('#bkUpBox').classList.add('hidden'); };
 
 /* ---------- Erster Upload: kompletten Server hochladen ---------- */
-let adXhr = null;
-const AD_STEPS = { check: 'Archiv wird geprüft …', extract: 'Wird entpackt …', swap: 'Wird eingerichtet …', detect: 'Server wird erkannt …' };
-function adUpFail(msg) { const box = $('#adUpBox'); box.classList.remove('hidden'); box.classList.add('err'); $('#adUpBar').parentElement.classList.add('hidden'); $('#adUpLabel').textContent = '⚠ ' + t(msg); $('#adUpCancel').textContent = t('Schließen'); adXhr = null; }
+let adUp = null;
+function adUpFail(msg) { const box = $('#adUpBox'); box.classList.remove('hidden'); box.classList.add('err'); $('#adUpBar').parentElement.classList.add('hidden'); $('#adUpLabel').textContent = '⚠ ' + t(msg); $('#adUpCancel').textContent = t('Schließen'); adUp = null; }
 async function watchImport(startedAt) {
   const box = $('#adUpBox');
   for (;;) {
@@ -2396,31 +2439,17 @@ async function watchImport(startedAt) {
   }
 }
 function uploadServer(file) {
-  if (adXhr) { toast('Es läuft schon ein Upload.', 'err'); return; }
+  if (adUp) { toast('Es läuft schon ein Upload.', 'err'); return; }
   if (!/\.(zip|tar\.gz|tgz)$/i.test(file.name)) { toast('Nur .zip, .tar.gz und .tgz sind möglich.', 'err'); return; }
   const box = $('#adUpBox'), bar = $('#adUpBar'), label = $('#adUpLabel');
-  const fd = new FormData(); fd.append('file', file);
-  const t0 = Date.now();
   $('#adResult').textContent = '';
-  box.classList.remove('hidden', 'err'); bar.parentElement.classList.remove('hidden'); bar.style.width = '0%'; label.textContent = `${file.name} – ${t('wird gestartet …')}`; $('#adUpCancel').textContent = t('Abbrechen');
-  const xhr = adXhr = new XMLHttpRequest();
-  xhr.upload.onprogress = (e) => {
-    if (!e.lengthComputable) return;
-    const pct = Math.min(100, (e.loaded / e.total) * 100), sec = (Date.now() - t0) / 1000 || 1;
-    bar.style.width = pct.toFixed(1) + '%';
-    label.textContent = pct >= 100 ? `${file.name} – ${t('wird gespeichert …')}` : `${file.name} – ${pct.toFixed(0)} % (${fmtBytes(e.loaded)} / ${fmtBytes(e.total)}, ${fmtBytes(e.loaded / sec)}/s)`;
-  };
-  xhr.onload = () => {
-    adXhr = null;
-    let r = {}; try { r = JSON.parse(xhr.responseText); } catch {}
-    if (xhr.status === 401) return showLogin();
-    if (xhr.status >= 200 && xhr.status < 300) watchImport(Date.now());
-    else adUpFail(r.error || (xhr.status === 413 ? 'Die Datei ist zu groß für den Webserver davor.' : 'Upload fehlgeschlagen (Status ' + xhr.status + ').'));
-  };
-  xhr.onerror = () => adUpFail('Verbindung unterbrochen. Bei großen Dateien hinter einem Reverse-Proxy liegt es oft an dessen Größenlimit oder Zeitlimit.');
-  xhr.onabort = () => { adXhr = null; box.classList.add('hidden'); toast('Upload abgebrochen.'); };
-  xhr.open('POST', '/api/server/import');
-  xhr.send(fd);
+  box.classList.remove('hidden', 'err'); bar.parentElement.classList.remove('hidden'); bar.style.width = '0%'; $('#adUpCancel').textContent = t('Abbrechen');
+  const p = adUp = chunkedUpload(file, 'server', {
+    onStatus: (s) => { label.textContent = `${file.name} – ${s}`; },
+    onProgress: (l, tot, sp) => { const pct = (l / tot) * 100; bar.style.width = pct.toFixed(1) + '%'; label.textContent = `${file.name} – ${pct.toFixed(0)} % (${fmtBytes(l)} / ${fmtBytes(tot)}, ${fmtBytes(sp)}/s)`; },
+  });
+  p.then(() => { adUp = null; watchImport(Date.now()); })
+    .catch((e) => { if (e.aborted) { adUp = null; box.classList.add('hidden'); toast('Upload abgebrochen.'); } else adUpFail(e.message || 'Upload fehlgeschlagen'); });
 }
 $('#adUpload').onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = '';
@@ -2428,7 +2457,7 @@ $('#adUpload').onchange = async (e) => {
   if (!(await uiConfirm('Server hochladen?', `„${f.name}“ wird entpackt und ersetzt den Inhalt des Server-Ordners. Ein vorhandener Server-Ordner bleibt als „server.before-import“ erhalten. Der Server muss gestoppt sein.`, { okText: 'Hochladen', icon: 'fa-solid fa-upload' }))) return;
   uploadServer(f);
 };
-$('#adUpCancel').onclick = () => { if (adXhr) adXhr.abort(); else $('#adUpBox').classList.add('hidden'); };
+$('#adUpCancel').onclick = () => { if (adUp) adUp.cancel(); else $('#adUpBox').classList.add('hidden'); };
 
 // Sprache umschalten (Deutsch / English)
 $$('.lang-seg button').forEach((b) => {

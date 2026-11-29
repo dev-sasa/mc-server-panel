@@ -1035,4 +1035,13 @@ window.I18N_EN = { exact: {
   "Server hochgeladen": "Server uploaded",
   "Es läuft gerade ein Backup, eine Wiederherstellung oder eine Installation – bitte warten.": "A backup, restore or installation is running right now – please wait.",
   "Das Archiv ist defekt oder kein gültiges Archiv: {0}": "The archive is damaged or not a valid archive: {0}",
+  "Verbindungsproblem, neuer Versuch …": "Connection problem, retrying …",
+  "Upload nicht gefunden (abgelaufen?)": "Upload not found (expired?)",
+  "Es sind schon mehrere unfertige Uploads offen. Schließe sie ab oder brich sie ab.": "Several unfinished uploads are already open. Finish or cancel them.",
+  "Zu wenig Speicherplatz für den Upload (gebraucht wird etwa das Doppelte der Dateigröße, solange er verarbeitet wird).": "Not enough disk space for the upload (about twice the file size is needed while it is processed).",
+  "Es fehlen noch {0} Blöcke. Bitte den Upload fortsetzen.": "{0} blocks are still missing. Please resume the upload.",
+  "Verbindung unterbrochen": "Connection interrupted",
+  "Wird schon verarbeitet": "Already being processed",
+  "Ungültige Dateigröße": "Invalid file size",
+  "Unbekannte Art": "Unknown kind",
 } };

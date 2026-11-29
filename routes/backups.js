@@ -83,24 +83,27 @@ app.get('/api/backups', wrap(async (req, res) => {
   res.json({ items, busy: S.backupBusy, disk: disk && { ...disk, used: items.reduce((a, b) => a + b.size, 0) }, copy: { target: config.backupCopy || '', last: copyState.last } });
 }));
 // Ein Backup hochladen (zum Beispiel von einem anderen Server oder aus der Kopie an einem zweiten Ort)
+// Nimmt eine fertig hochgeladene Datei als Backup auf (Prüfung, Namen vergeben, in den Backup-Ordner verschieben). Gibt den Namen zurück.
+async function ingestBackup(tmpPath, originalName, size, ctx) {
+  let name = path.basename(String(originalName)).replace(/[^\w.\-]+/g, '_').replace(/^\.+/, '');
+  name = name.replace(/\.tgz$/i, '.tar.gz');
+  if (!BACKUP_RE.test(name)) throw httpError(400, 'Nur Dateien im Format .tar.gz (oder .tgz) sind möglich');
+  await fsp.mkdir(config.backupDir, { recursive: true });
+  const disk = await diskInfo(config.backupDir).catch(() => null);
+  if (disk && disk.free < size * 1.05) throw httpError(507, `Zu wenig Speicherplatz: frei ${fmtBytes(disk.free)}, die Datei ist ${fmtBytes(size)} groß.`);
+  await inspectArchive(tmpPath, null); // gültig, sichere Pfade, keine Symlinks – ob alles in „server/“ liegt oder direkt im Archiv, ist beides erlaubt
+  if (!name.startsWith('upload-')) name = 'upload-' + name; // „upload-“ wird nie automatisch aufgeräumt
+  if (fs.existsSync(path.join(config.backupDir, name))) name = name.replace(/\.tar\.gz$/, '') + '-' + Date.now() + '.tar.gz';
+  await fsp.rename(tmpPath, path.join(config.backupDir, name)).catch(async () => { await fsp.copyFile(tmpPath, path.join(config.backupDir, name)); }); // Umbenennen, notfalls Kopieren
+  audit(ctx, 'backup_upload', `${name} (${fmtBytes(size)})`);
+  return name;
+}
+// Ein Backup hochladen (einfacher Weg in einer Anfrage; die Oberfläche nutzt für große Dateien den Upload in Stücken, siehe routes/uploads.js)
 app.post('/api/backups/upload', upload.single('file'), wrap(async (req, res) => {
   const f = req.file;
   if (!f) throw httpError(400, 'Keine Datei empfangen');
-  try {
-    let name = path.basename(String(f.originalname)).replace(/[^\w.\-]+/g, '_').replace(/^\.+/, '');
-    name = name.replace(/\.tgz$/i, '.tar.gz');
-    if (!BACKUP_RE.test(name)) throw httpError(400, 'Nur Dateien im Format .tar.gz (oder .tgz) sind möglich');
-    await fsp.mkdir(config.backupDir, { recursive: true });
-    const disk = await diskInfo(config.backupDir).catch(() => null);
-    if (disk && disk.free < f.size * 1.05) throw httpError(507, `Zu wenig Speicherplatz: frei ${fmtBytes(disk.free)}, die Datei ist ${fmtBytes(f.size)} groß.`);
-    // Ein Durchgang prüft alles: gültig, richtiger Ordner, keine unsicheren Pfade, keine Symlinks
-    await inspectArchive(f.path, null); // gültig, sichere Pfade, keine Symlinks – ob alles in „server/“ liegt oder direkt im Archiv, ist beides erlaubt
-    if (!name.startsWith('upload-')) name = 'upload-' + name; // „upload-“ wird nie automatisch aufgeräumt
-    if (fs.existsSync(path.join(config.backupDir, name))) name = name.replace(/\.tar\.gz$/, '') + '-' + Date.now() + '.tar.gz';
-    await fsp.rename(f.path, path.join(config.backupDir, name)).catch(async () => { await fsp.copyFile(f.path, path.join(config.backupDir, name)); }); // Umbenennen, notfalls Kopieren
-    audit(ctxOf(req), 'backup_upload', `${name} (${fmtBytes(f.size)})`);
-    res.json({ ok: true, name });
-  } finally { await fsp.unlink(f.path).catch(() => {}); }
+  try { res.json({ ok: true, name: await ingestBackup(f.path, f.originalname, f.size, ctxOf(req)) }); }
+  finally { await fsp.unlink(f.path).catch(() => {}); }
 }));
 // Kopierziel (Ordner oder benutzer@host:/pfad) ausprobieren
 app.post('/api/backups/copy-test', wrap(async (req, res) => {
@@ -263,7 +266,6 @@ async function doRestore(file, bodyPaths, ctx) {
   return `Wiederhergestellt${flat ? ' (Archiv ohne Ordner „server“: Dateien direkt in den Server-Ordner entpackt)' : ''}. Der vorherige Stand liegt unter ${old}.`;
 }
 
-module.exports = { createBackup, listBackups, pruneBackups };
 
 // Wiederherstellen: wahlweise sofort (Standard) oder als Hintergrundaufgabe (async: true) – bei großen Backups dauert es Minuten, und eine so lange offene Anfrage reißt gern ab
 let restoreJob = null; // { name, state: 'running' | 'done' | 'error', startedAt, note, error }
@@ -287,3 +289,5 @@ app.post('/api/backups/:name/restore', wrap(async (req, res) => {
   res.json({ ok: true, started: true });
 }));
 app.get('/api/backups/restore-status', (req, res) => res.json(restoreJob || { state: 'idle' }));
+
+module.exports = { createBackup, listBackups, pruneBackups, ingestBackup };
