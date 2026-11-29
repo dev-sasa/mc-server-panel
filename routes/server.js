@@ -1,12 +1,16 @@
 'use strict';
 // Server-Steuerung, Panel-Konfiguration, Passwort, vorhandenen Server einbinden
 const fs = require('fs');
+const fsp = require('fs/promises');
 const path = require('path');
 const { app } = require('../lib/app');
 const { parseTarget } = require('../lib/backupUtil');
 const { detect } = require('../lib/detect');
+const { inspectArchive, streamLines } = require('../lib/backupUtil');
+const multer = require('multer');
+const { pushLog } = require('../lib/minecraft');
 const { clearSessionCookie, dropSessions, findUser } = require('../lib/auth');
-const { MEM_RE, S, audit, checkPassword, config, ctxOf, hashPassword, httpError, saveConfig, wrap } = require('../lib/core');
+const { MEM_RE, S, audit, checkPassword, config, ctxOf, hashPassword, httpError, run, saveConfig, wrap } = require('../lib/core');
 const { logBuf, sendCommand, startServer, statusObj, stopServer } = require('../lib/minecraft');
 
 /* ---- Server-Steuerung ---- */
@@ -101,6 +105,67 @@ app.post('/api/server/adopt', wrap(async (req, res) => {
   audit(ctxOf(req), 'config_save', `Vorhandenen Server eingebunden: ${args || jar} (${type || '?'} ${version})`);
   res.json({ ok: true });
 }));
+/* ---- Erster Upload: komplette Server-Dateien (.zip, .tar.gz) hochladen, entpacken und erkennen lassen ---- */
+const importUpload = multer({ dest: path.join(path.dirname(path.resolve(config.serverDir)), '.import-tmp'), limits: { fileSize: 32 * 1024 ** 3, files: 1 } });
+let importJob = null; // { name, state: 'running' | 'done' | 'error', step, startedAt, error, result }
+const isZip = (n) => /\.zip$/i.test(n);
+async function checkImportArchive(file, zip) {
+  if (!zip) return inspectArchive(file, null); // gültig, sichere Pfade, keine Symlinks
+  let count = 0;
+  await streamLines('unzip', ['-Z1', file], (n) => { count++; if (n.startsWith('/') || n.split('/').includes('..')) throw httpError(422, 'Das Archiv enthält unsichere Pfade und wird abgelehnt'); });
+  await streamLines('unzip', ['-Z', file], (l) => { if (/^l/.test(l)) throw httpError(422, 'Das Archiv enthält Verknüpfungen (Symlinks) und wird aus Sicherheitsgründen abgelehnt'); });
+  if (!count) throw httpError(422, 'Das Archiv ist leer');
+}
+async function runImport(file, name) {
+  const base = path.resolve(config.serverDir);
+  const parent = path.dirname(base);
+  const zip = isZip(name);
+  importJob.step = 'check';
+  await checkImportArchive(file, zip);
+  importJob.step = 'extract';
+  const tmp = await fsp.mkdtemp(path.join(parent, '.import-'));
+  try {
+    if (zip) await run('unzip', ['-q', '-o', file, '-d', tmp]);
+    else await run('tar', ['-xzf', file, '-C', tmp, '--no-same-owner']);
+    // Liegt alles in einem einzigen Ordner (zum Beispiel „mein-server/“), wird dieser Ordner der Server-Ordner
+    let src = tmp;
+    const entries = (await fsp.readdir(tmp)).filter((n) => n !== '__MACOSX' && n !== '.DS_Store');
+    if (entries.length === 1 && (await fsp.stat(path.join(tmp, entries[0]))).isDirectory()) src = path.join(tmp, entries[0]);
+    if (!entries.length) throw httpError(422, 'Das Archiv ist leer');
+    importJob.step = 'swap';
+    const old = base + '.before-import';
+    await fsp.rm(old, { recursive: true, force: true });
+    const hadFiles = await fsp.readdir(base).then((l) => l.length > 0).catch(() => false);
+    if (hadFiles) await fsp.rename(base, old); else await fsp.rm(base, { recursive: true, force: true });
+    try { await fsp.rename(src, base); }
+    catch (e) { if (hadFiles) await fsp.rename(old, base).catch(() => {}); throw e; }
+    importJob.hadOld = hadFiles ? old : '';
+    importJob.step = 'detect';
+    importJob.result = await detect();
+  } finally { await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {}); }
+}
+app.post('/api/server/import', importUpload.single('file'), wrap(async (req, res) => {
+  const f = req.file;
+  const cleanup = () => (f ? fsp.rm(f.path, { force: true }).catch(() => {}) : null);
+  try {
+    if (!f) throw httpError(400, 'Keine Datei empfangen');
+    const name = path.basename(String(f.originalname));
+    if (!/\.(zip|tar\.gz|tgz)$/i.test(name)) throw httpError(400, 'Nur .zip, .tar.gz und .tgz sind möglich');
+    if (S.proc) throw httpError(409, 'Bitte zuerst den Server stoppen');
+    if (S.restoring || S.backupBusy || S.installBusy) throw httpError(409, 'Es läuft gerade ein Backup, eine Wiederherstellung oder eine Installation – bitte warten.');
+  } catch (e) { await cleanup(); throw e; }
+  const name = path.basename(String(f.originalname));
+  S.restoring = true; S.backupBusy = true;
+  importJob = { name, state: 'running', step: 'check', startedAt: Date.now(), error: '', result: null, hadOld: '' };
+  const job = importJob;
+  pushLog(`[Panel] Server-Upload ${name} wird verarbeitet …`);
+  runImport(f.path, name)
+    .then(() => { job.state = 'done'; audit(ctxOf(req), 'server_import', `${name}${job.hadOld ? ' (alter Server-Ordner: ' + path.basename(job.hadOld) + ')' : ''}`); pushLog('[Panel] Server-Upload fertig: ' + name); })
+    .catch((e) => { job.state = 'error'; job.error = e.message || 'Fehlgeschlagen'; pushLog('[Panel] Server-Upload fehlgeschlagen: ' + job.error); })
+    .finally(() => { S.restoring = false; S.backupBusy = false; cleanup(); });
+  res.json({ ok: true, started: true });
+}));
+app.get('/api/server/import-status', (req, res) => res.json(importJob || { state: 'idle' }));
 app.post('/api/password', wrap(async (req, res) => {
   const { current, next } = req.body;
   const me = findUser(req.user);

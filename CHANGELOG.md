@@ -6,16 +6,19 @@ All notable changes to this project are listed here. The format is based on [Kee
 
 ## [Unreleased]
 
+### Added
+- **Upload a server ("first upload"):** On the "Install" page you upload a complete server as `.zip`, `.tar.gz` or `.tgz`. The panel verifies the archive (no unsafe paths or symlinks), extracts it in the background, uses a single root folder as the server folder automatically, detects start file, software and version and asks whether to apply them. An existing server folder is kept as `server.before-import`.
+
 ### Changed
 - **Large backups:** Restoring now runs in the background on the server. The page shows a progress display with elapsed time and polls the status instead of holding a single long request open, which often dropped for several GB ("Failed to fetch"). You can close the window or reload the page and the status stays visible. The contents list of large archives is also read in the background. Backups and server start are blocked while it runs.
-- Before a full restore the panel now checks that the archive has everything in the `server` folder. Archives from other panels (for example with UUID names) are rejected with a clear message, without touching the running server.
+- **Backups from other panels** (for example with UUID names, where the files are directly in the archive instead of in a `server` folder) can be uploaded and restored fully or partly. Foreign archives are checked for unsafe paths and symlinks first; the old state is kept as `server.before-restore`.
 - Backup uploads are faster after the transfer: the panel checks the archive in one pass instead of three and renames the file instead of copying it. The check also no longer fails on archives with an extremely large number of files.
 - Errors when uploading a backup now stay visible as a red notice until you close it, instead of disappearing after a few seconds. For dropped connections and files that are too large (web server limit) the notice names the likely cause.
 
 ## [1.0.4] – 2026-11-29
 
 ### Added
-- **Upload backups:** The Backups page has an "Upload backup" button (`.tar.gz`/`.tgz`, with progress). The archive is verified (valid, everything inside the `server` folder, no unsafe paths or symlinks) and appears as `upload-…` in the list; it can be restored like any backup. Requires the permission "Download, delete and restore backups".
+- **Upload backups:** The Backups page has an "Upload backup" button (`.tar.gz`/`.tgz`, with progress). The archive is verified (valid, no unsafe paths or symlinks) and appears as `upload-…` in the list; it can be restored like any backup. Requires the permission "Download, delete and restore backups".
 
 ### Changed
 - The Docker image now contains Java 25 (instead of 21), because Minecraft 26.x requires it. For older versions another Java can be chosen with a build argument. The guide now states which Minecraft version needs which Java.

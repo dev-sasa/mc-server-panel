@@ -94,7 +94,7 @@ app.post('/api/backups/upload', upload.single('file'), wrap(async (req, res) => 
     const disk = await diskInfo(config.backupDir).catch(() => null);
     if (disk && disk.free < f.size * 1.05) throw httpError(507, `Zu wenig Speicherplatz: frei ${fmtBytes(disk.free)}, die Datei ist ${fmtBytes(f.size)} groß.`);
     // Ein Durchgang prüft alles: gültig, richtiger Ordner, keine unsicheren Pfade, keine Symlinks
-    await inspectArchive(f.path, path.basename(path.resolve(config.serverDir)));
+    await inspectArchive(f.path, null); // gültig, sichere Pfade, keine Symlinks – ob alles in „server/“ liegt oder direkt im Archiv, ist beides erlaubt
     if (!name.startsWith('upload-')) name = 'upload-' + name; // „upload-“ wird nie automatisch aufgeräumt
     if (fs.existsSync(path.join(config.backupDir, name))) name = name.replace(/\.tar\.gz$/, '') + '-' + Date.now() + '.tar.gz';
     await fsp.rename(f.path, path.join(config.backupDir, name)).catch(async () => { await fsp.copyFile(f.path, path.join(config.backupDir, name)); }); // Umbenennen, notfalls Kopieren
@@ -129,10 +129,17 @@ app.delete('/api/backups/:name', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 // Inhalt eines Backups (oberste zwei Ebenen) für die Auswahl beim Wiederherstellen
+// „Flach“ = die Dateien liegen direkt im Archiv (wie bei anderen Panels), nicht in einem Ordner „server“
+const SERVER_BASE = () => path.basename(path.resolve(config.serverDir));
+async function isFlat(file) {
+  const tops = await topFolders(file);
+  return !(tops.length === 1 && tops[0] === SERVER_BASE());
+}
 const backupTreeCache = new Map();
-function listBackupTree(file, mtime) {
+async function listBackupTree(file, mtime) {
   const key = file + ':' + mtime;
-  if (backupTreeCache.has(key)) return Promise.resolve(backupTreeCache.get(key));
+  if (backupTreeCache.has(key)) return backupTreeCache.get(key);
+  const flat = await isFlat(file);
   return new Promise((resolve, reject) => {
     const child = spawn('tar', ['-tzf', file]);
     const tops = new Map();
@@ -141,9 +148,11 @@ function listBackupTree(file, mtime) {
       if (!line) return;
       const isDir = line.endsWith('/');
       const parts = line.replace(/\/+$/, '').split('/');
-      if (base === null) base = parts[0];
-      if (parts[0] !== base || parts.length < 2) return; // der Wurzelordner selbst
-      const rest = parts.slice(1);
+      if (!flat) { // Backups dieses Panels: alles liegt in einem Wurzelordner, der hier abgeschnitten wird
+        if (base === null) base = parts[0];
+        if (parts[0] !== base || parts.length < 2) return; // der Wurzelordner selbst
+      }
+      const rest = flat ? parts : parts.slice(1);
       let t = tops.get(rest[0]);
       if (!t) { t = { dir: false, files: 0, kids: new Map(), more: false }; tops.set(rest[0], t); }
       if (rest.length > 1 || isDir) t.dir = true;
@@ -166,7 +175,7 @@ function listBackupTree(file, mtime) {
         name, path: name, dir: t.dir, files: t.files, more: t.more,
         kids: [...t.kids].map(([kn, k]) => ({ name: kn, path: name + '/' + kn, dir: k.dir, files: k.files })).sort(sort),
       })).sort(sort);
-      const result = { entries };
+      const result = { entries, flat };
       if (backupTreeCache.size > 20) backupTreeCache.clear();
       backupTreeCache.set(key, result);
       resolve(result);
@@ -207,6 +216,8 @@ async function doRestore(file, bodyPaths, ctx) {
     const paths = cleanRestorePaths(bodyPaths);
     const base = path.resolve(config.serverDir);
     const baseName = path.basename(base);
+    const flat = await isFlat(file);
+    if (flat) await inspectArchive(file, null); // fremde Archive vorher auf unsichere Pfade und Symlinks prüfen
     const old = base + '.before-restore';
     await fsp.rm(old, { recursive: true, force: true });
     await fsp.mkdir(old, { recursive: true });
@@ -220,7 +231,8 @@ async function doRestore(file, bodyPaths, ctx) {
         await fsp.rename(src, dst);
         moved.push([src, dst]);
       }
-      await run('tar', ['-xzf', file, '-C', path.dirname(base), ...paths.map((p) => `${baseName}/${p}`)]);
+      if (flat) await run('tar', ['-xzf', file, '-C', base, '--no-same-owner', ...paths]);
+      else await run('tar', ['-xzf', file, '-C', path.dirname(base), ...paths.map((p) => `${baseName}/${p}`)]);
     } catch (e) { // bei Fehler alles zurücklegen
       for (const [src, dst] of moved.reverse()) {
         await fsp.rm(src, { recursive: true, force: true }).catch(() => {});
@@ -233,21 +245,22 @@ async function doRestore(file, bodyPaths, ctx) {
     return `${paths.length} Eintrag/Einträge wiederhergestellt. Der vorherige Stand liegt unter ${old}.`;
   }
   const base = path.resolve(config.serverDir);
-  // Vor dem Austauschen prüfen, ob das Archiv wirklich den Server-Ordner enthält – sonst würde der aktuelle Server beiseitegelegt und nichts zurückgespielt
-  const tops = await topFolders(file);
-  if (tops.length !== 1 || tops[0] !== path.basename(base)) throw httpError(422, `Dieses Archiv hat nicht die Form eines Backups dieses Panels (alles in einem Ordner „${path.basename(base)}“, gefunden: ${tops.slice(0, 4).join(', ')}). Es wurde nichts verändert. Entpacke es stattdessen im Server-Ordner und binde ihn unter „Installation → Server-Ordner prüfen“ ein.`);
+  const flat = await isFlat(file);
+  // Fremde Archive (Dateien direkt im Archiv) vor dem Austauschen auf unsichere Pfade und Symlinks prüfen; läuft im Hintergrund, bei großen Archiven dauert es
+  if (flat) await inspectArchive(file, null);
   const old = base + '.before-restore';
   await fsp.rm(old, { recursive: true, force: true });
   await fsp.rename(base, old);
   try {
-    await run('tar', ['-xzf', file, '-C', path.dirname(base)]);
+    if (flat) { await fsp.mkdir(base, { recursive: true }); await run('tar', ['-xzf', file, '-C', base, '--no-same-owner']); }
+    else await run('tar', ['-xzf', file, '-C', path.dirname(base)]);
   } catch (e) {
     await fsp.rm(base, { recursive: true, force: true });
     await fsp.rename(old, base);
     throw e;
   }
   audit(ctx, 'backup_restore', path.basename(file));
-  return `Wiederhergestellt. Der vorherige Stand liegt unter ${old}.`;
+  return `Wiederhergestellt${flat ? ' (Archiv ohne Ordner „server“: Dateien direkt in den Server-Ordner entpackt)' : ''}. Der vorherige Stand liegt unter ${old}.`;
 }
 
 module.exports = { createBackup, listBackups, pruneBackups };

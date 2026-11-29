@@ -423,8 +423,12 @@
           </div>
         </div>
         <div class="card adopt">
-          <div class="card-head"><h3><i class="fa-solid fa-folder-open" aria-hidden="true"></i> Vorhandenen Server verwenden</h3><button class="btn small" id="adScan"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Server-Ordner prüfen</button></div>
-          <p class="card-sub">Du hast schon einen Server? Kopiere seine Dateien in den Server-Ordner (am einfachsten: als <code>.zip</code> im Dateimanager hochladen und entpacken, ohne Unterordner). Das Panel erkennt dann die Start-Datei, die Server-Software und die Version. Welt, Whitelist, OPs und Einstellungen werden direkt weiterverwendet.</p>
+          <div class="card-head"><h3><i class="fa-solid fa-folder-open" aria-hidden="true"></i> Vorhandenen Server verwenden</h3><div class="row" style="gap:8px"><label class="btn small primary" style="margin:0;cursor:pointer"><i class="fa-solid fa-upload" aria-hidden="true"></i> Server hochladen<input type="file" id="adUpload" accept=".zip,.gz,.tgz,.tar.gz,application/zip,application/gzip" hidden></label><button class="btn small" id="adScan"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Server-Ordner prüfen</button></div></div>
+          <p class="card-sub">Du hast schon einen Server? Pack seine Dateien als <code>.zip</code> oder <code>.tar.gz</code> und klicke auf <b>Server hochladen</b>. Das Panel entpackt alles, erkennt die Start-Datei, die Server-Software und die Version und fragt dich, ob es sie übernehmen soll. Welt, Whitelist, OPs und Einstellungen werden direkt weiterverwendet. Ein vorhandener Server-Ordner bleibt als <code>server.before-import</code> erhalten.</p>
+          <div class="up-box hidden" id="adUpBox" role="status">
+            <div class="up-row"><span id="adUpLabel"></span><button class="btn small" id="adUpCancel">Abbrechen</button></div>
+            <div class="bar"><span id="adUpBar"></span></div>
+          </div>
           <div id="adResult"></div>
         </div>
         <div class="two-col">

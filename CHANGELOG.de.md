@@ -6,16 +6,19 @@ Alle wichtigen Änderungen an diesem Projekt stehen hier. Das Format orientiert 
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+- **Server hochladen („First Upload“):** Auf der Seite „Installation“ lädst du einen kompletten Server als `.zip`, `.tar.gz` oder `.tgz` hoch. Das Panel prüft das Archiv (keine unsicheren Pfade oder Symlinks), entpackt es im Hintergrund, nimmt einen einzelnen Wurzelordner automatisch als Server-Ordner, erkennt Start-Datei, Software und Version und fragt, ob es sie übernehmen soll. Ein vorhandener Server-Ordner bleibt als `server.before-import` erhalten.
+
 ### Geändert
 - **Große Backups:** Das Wiederherstellen läuft jetzt im Hintergrund auf dem Server. Die Seite zeigt eine Fortschrittsanzeige mit Laufzeit und fragt den Stand ab, statt eine einzige lange Anfrage offen zu halten, die bei mehreren GB gern abriss („Failed to fetch“). Man kann das Fenster schließen oder die Seite neu laden, der Stand bleibt sichtbar. Die Inhaltsliste großer Archive wird ebenfalls im Hintergrund gelesen. Währenddessen sind Backups und Serverstart gesperrt.
-- Beim vollständigen Wiederherstellen prüft das Panel vorher, ob das Archiv alles im Ordner `server` enthält. Archive von anderen Panels (zum Beispiel mit UUID-Namen) werden mit einer klaren Meldung abgelehnt, ohne den laufenden Server anzutasten.
+- **Backups anderer Panels** (zum Beispiel mit UUID-Namen, bei denen die Dateien direkt im Archiv liegen statt in einem Ordner `server`) lassen sich hochladen und ganz oder teilweise wiederherstellen. Fremde Archive werden vorher auf unsichere Pfade und Symlinks geprüft; der alte Stand bleibt als `server.before-restore` erhalten.
 - Der Upload von Backups ist nach dem Hochladen schneller: Das Panel prüft das Archiv in einem Durchgang statt in drei und benennt die Datei um, statt sie zu kopieren. Außerdem scheitert die Prüfung nicht mehr bei Archiven mit extrem vielen Dateien.
 - Fehler beim Hochladen eines Backups bleiben jetzt als roter Hinweis stehen, bis du sie schließt, statt nach wenigen Sekunden zu verschwinden. Bei Verbindungsabbrüchen und zu großen Dateien (Webserver-Limit) steht ein Hinweis zur Ursache.
 
 ## [1.0.4] – 2026-11-29
 
 ### Hinzugefügt
-- **Backups hochladen:** Auf der Backup-Seite gibt es den Knopf „Backup hochladen“ (`.tar.gz`/`.tgz`, mit Fortschritt). Das Archiv wird geprüft (gültig, alles im Ordner `server`, keine unsicheren Pfade oder Symlinks) und erscheint als `upload-…` in der Liste; es lässt sich wie jedes Backup wiederherstellen. Nur mit dem Recht „Backups herunterladen, löschen und wiederherstellen“.
+- **Backups hochladen:** Auf der Backup-Seite gibt es den Knopf „Backup hochladen“ (`.tar.gz`/`.tgz`, mit Fortschritt). Das Archiv wird geprüft (gültig, keine unsicheren Pfade oder Symlinks) und erscheint als `upload-…` in der Liste; es lässt sich wie jedes Backup wiederherstellen. Nur mit dem Recht „Backups herunterladen, löschen und wiederherstellen“.
 
 ### Geändert
 - Das Docker-Image enthält jetzt Java 25 (statt 21), weil Minecraft 26.x es verlangt. Für ältere Versionen lässt sich per Build-Argument ein anderes Java wählen. Die Anleitung nennt, welche Minecraft-Version welches Java braucht.

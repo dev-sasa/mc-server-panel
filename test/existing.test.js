@@ -96,3 +96,77 @@ test('Merkdatei: Besuche bleiben, auch wenn die Logs gelöscht werden', async ()
   assert.equal(s.joins, 2);
   assert.equal(new Date(s.firstSeen).toISOString().slice(0, 10), '2026-11-01');
 });
+
+/* ---- Erster Upload: kompletten Server hochladen ---- */
+test('Server hochladen: .tar.gz und .zip, mit und ohne Wurzelordner, Symlinks und falsche Dateien werden abgelehnt', { timeout: 60000 }, async () => {
+  const { execFileSync } = require('node:child_process');
+  const zlib = require('node:zlib'); void zlib;
+  const q = await startPanel();
+  try {
+    const a2 = await q.admin();
+    const S2 = q.serverDir;
+    const work = path.join(q.dir, 'imp');
+    fs.mkdirSync(path.join(work, 'meinserver/world'), { recursive: true });
+    fs.writeFileSync(path.join(work, 'meinserver/paper-1.21.4-9.jar'), 'jar');
+    fs.writeFileSync(path.join(work, 'meinserver/world/level.dat'), 'welt');
+    fs.mkdirSync(path.join(work, 'meinserver/config'), { recursive: true });
+    fs.writeFileSync(path.join(work, 'meinserver/config/paper-global.yml'), '');
+    execFileSync('tar', ['-czf', path.join(work, 'mit-ordner.tar.gz'), '-C', work, 'meinserver']); // alles in einem Ordner
+    execFileSync('tar', ['-czf', path.join(work, 'flach.tar.gz'), '-C', path.join(work, 'meinserver'), '.']); // direkt im Archiv
+    fs.symlinkSync('/etc', path.join(work, 'meinserver/link'));
+    execFileSync('tar', ['-czf', path.join(work, 'link.tar.gz'), '-C', work, 'meinserver']);
+    fs.writeFileSync(path.join(work, 'kaputt.tar.gz'), 'kein archiv');
+    const send = async (file, name) => {
+      const fd = new FormData();
+      fd.append('file', new Blob([fs.readFileSync(path.join(work, file))]), name || file);
+      return a2.request('POST', '/api/server/import', fd);
+    };
+    const wait = async () => {
+      let s; const t0 = Date.now();
+      do { s = (await a2.get('/api/server/import-status')).json; if (s.state === 'running') await new Promise((x) => setTimeout(x, 100)); } while (s.state === 'running' && Date.now() - t0 < 30000);
+      return s;
+    };
+    assert.equal((await a2.get('/api/server/import-status')).json.state, 'idle');
+    assert.equal((await send('mit-ordner.tar.gz', 'x.rar')).status, 400);
+    // 1) alles in einem Ordner: der Ordner wird der Server-Ordner
+    fs.writeFileSync(path.join(S2, 'alt.txt'), 'bisheriger server');
+    assert.equal((await send('mit-ordner.tar.gz')).status, 200);
+    let s = await wait();
+    assert.equal(s.state, 'done', JSON.stringify(s));
+    assert.equal(fs.readFileSync(path.join(S2, 'world/level.dat'), 'utf8'), 'welt');
+    assert.ok(fs.existsSync(path.join(S2, 'paper-1.21.4-9.jar')));
+    assert.equal(s.result.suggestion.type, 'paper');
+    assert.equal(s.result.suggestion.version, '1.21.4');
+    assert.ok(fs.existsSync(path.join(q.dir, 'server.before-import/alt.txt')), 'der alte Ordner bleibt erhalten');
+    // 2) flach, als zip
+    fs.rmSync(path.join(work, 'meinserver/link'));
+    if (fs.existsSync('/usr/bin/zip') || fs.existsSync('/usr/local/bin/zip')) {
+      execFileSync('zip', ['-qr', path.join(work, 'flach.zip'), '.'], { cwd: path.join(work, 'meinserver') });
+      assert.equal((await send('flach.zip')).status, 200);
+      s = await wait();
+      assert.equal(s.state, 'done', JSON.stringify(s));
+      assert.equal(fs.readFileSync(path.join(S2, 'world/level.dat'), 'utf8'), 'welt');
+    }
+    // 3) flaches tar.gz
+    assert.equal((await send('flach.tar.gz')).status, 200);
+    s = await wait();
+    assert.equal(s.state, 'done', JSON.stringify(s));
+    assert.ok(fs.existsSync(path.join(S2, 'config/paper-global.yml')));
+    // 4) Symlink und kaputte Datei: abgelehnt, Server-Ordner bleibt
+    assert.equal((await send('link.tar.gz')).status, 200);
+    s = await wait();
+    assert.equal(s.state, 'error');
+    assert.match(s.error, /Verknüpfungen/);
+    assert.ok(fs.existsSync(path.join(S2, 'world/level.dat')));
+    assert.equal((await send('kaputt.tar.gz')).status, 200);
+    s = await wait();
+    assert.equal(s.state, 'error');
+    assert.ok(fs.existsSync(path.join(S2, 'world/level.dat')));
+    // Rechte: Betrachter und Moderator ohne „Installation“ dürfen das nicht
+    await a2.post('/api/users', { username: 'm5', password: 'passwort123', role: 'moderator' });
+    const m = await q.client().login('m5', 'passwort123');
+    const fd = new FormData(); fd.append('file', new Blob(['x']), 'x.zip');
+    assert.equal((await m.request('POST', '/api/server/import', fd)).status, 403);
+    assert.ok(!fs.readdirSync(q.dir).some((n) => n.startsWith('.import-') && fs.statSync(path.join(q.dir, n)).isDirectory() && n !== '.import-tmp'), 'keine Reste');
+  } finally { await q.stop(); }
+});

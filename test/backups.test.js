@@ -88,7 +88,7 @@ test('Backup wird geprüft, Speicherinfo und Kopierziel (Ordner) funktionieren',
   } finally { await q.stop(); }
 });
 
-test('Backup hochladen: gültiges Archiv ja, falsche Struktur, Symlinks und Fremddateien nein', async () => {
+test('Backup hochladen: gültiges Archiv ja, Symlinks, unsichere Pfade und Fremddateien nein', async () => {
   const { execFileSync } = require('node:child_process');
   const q = await startPanel();
   try {
@@ -115,7 +115,7 @@ test('Backup hochladen: gültiges Archiv ja, falsche Struktur, Symlinks und Frem
     const again = await send('gut.tar.gz');
     assert.equal(again.status, 200);
     assert.notEqual(again.json.name, ok.json.name);
-    assert.equal((await send('falsch.tar.gz')).status, 422);
+    assert.equal((await send('falsch.tar.gz')).status, 200); // Dateien in einem anderen Ordner oder direkt im Archiv: erlaubt, wird als „flaches“ Archiv behandelt
     assert.equal((await send('link.tar.gz')).status, 422);
     assert.equal((await send('kaputt.tar.gz')).status, 422);
     assert.equal((await send('gut.tar.gz', 'gut.zip')).status, 400);
@@ -131,23 +131,45 @@ test('Backup hochladen: gültiges Archiv ja, falsche Struktur, Symlinks und Frem
   } finally { await q.stop(); }
 });
 
-test('Wiederherstellen lehnt ein Archiv mit falscher Struktur ab, ohne den Server anzutasten', async () => {
+test('Flache Archive (Dateien direkt im Archiv, wie bei anderen Panels) lassen sich ganz und teilweise wiederherstellen', async () => {
   const { execFileSync } = require('node:child_process');
   const q = await startPanel();
   try {
     const b = await q.admin();
     fs.mkdirSync(path.join(q.serverDir, 'world'), { recursive: true });
     fs.writeFileSync(path.join(q.serverDir, 'world/level.dat'), 'aktuell');
-    const work = path.join(q.dir, 'falsch');
+    fs.writeFileSync(path.join(q.serverDir, 'nur-hier.txt'), 'bleibt');
+    const work = path.join(q.dir, 'flach');
     fs.mkdirSync(path.join(work, 'world'), { recursive: true });
     fs.writeFileSync(path.join(work, 'world/level.dat'), 'fremd');
+    fs.writeFileSync(path.join(work, 'server.properties'), 'motd=fremd\n');
+    fs.writeFileSync(path.join(work, 'eula.txt'), 'eula=true\n');
     fs.mkdirSync(q.backupDir, { recursive: true });
-    execFileSync('tar', ['-czf', path.join(q.backupDir, 'von-hand.tar.gz'), '-C', work, 'world']); // ohne Ordner „server“, wie bei anderen Panels
-    const r = await b.post('/api/backups/von-hand.tar.gz/restore', {});
+    execFileSync('tar', ['-czf', path.join(q.backupDir, 'von-hand.tar.gz'), '-C', work, 'eula.txt', 'server.properties', 'world']);
+    // Auswahlliste zeigt die Einträge direkt (ohne Wurzelordner)
+    const tree = (await b.get('/api/backups/von-hand.tar.gz/contents')).json;
+    assert.equal(tree.flat, true);
+    assert.deepEqual(tree.entries.map((e) => e.name).sort(), ['eula.txt', 'server.properties', 'world']);
+    // Teilweise: nur die Welt
+    let r = await b.post('/api/backups/von-hand.tar.gz/restore', { paths: ['world'] });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(fs.readFileSync(path.join(q.serverDir, 'world/level.dat'), 'utf8'), 'fremd');
+    assert.equal(fs.readFileSync(path.join(q.serverDir, 'nur-hier.txt'), 'utf8'), 'bleibt');
+    assert.ok(!fs.existsSync(path.join(q.serverDir, 'server.properties')));
+    // Ganz: der Server-Ordner wird ersetzt, der alte Stand bleibt daneben
+    r = await b.post('/api/backups/von-hand.tar.gz/restore', {});
+    assert.equal(r.status, 200, r.text);
+    assert.match(r.json.note, /ohne Ordner/);
+    assert.equal(fs.readFileSync(path.join(q.serverDir, 'server.properties'), 'utf8'), 'motd=fremd\n');
+    assert.ok(!fs.existsSync(path.join(q.serverDir, 'nur-hier.txt')));
+    assert.ok(fs.existsSync(path.join(q.serverDir + '.before-restore', 'nur-hier.txt')));
+    // Ein flaches Archiv mit Symlink wird nicht entpackt, der Server bleibt unangetastet
+    fs.symlinkSync('/etc', path.join(work, 'link'));
+    execFileSync('tar', ['-czf', path.join(q.backupDir, 'mit-link.tar.gz'), '-C', work, 'eula.txt', 'link']);
+    r = await b.post('/api/backups/mit-link.tar.gz/restore', {});
     assert.equal(r.status, 422, r.text);
-    assert.match(r.json.error, /nicht die Form/);
-    assert.equal(fs.readFileSync(path.join(q.serverDir, 'world/level.dat'), 'utf8'), 'aktuell');
-    assert.ok(!fs.existsSync(q.serverDir + '.before-restore'));
+    assert.match(r.json.error, /Verknüpfungen/);
+    assert.equal(fs.readFileSync(path.join(q.serverDir, 'server.properties'), 'utf8'), 'motd=fremd\n');
   } finally { await q.stop(); }
 });
 

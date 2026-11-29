@@ -340,7 +340,7 @@ window.addEventListener('popstate', () => {
   showTab(canAnyOf($(`#tabs a[data-tab=${t}]`).dataset.perm) ? t : 'console', false);
 });
 function loadTab(t) {
-  ({ settings: loadProps, files: () => loadFiles(cwd), players: loadPlayers, backups: loadBackups, install: loadInstall, mods: loadMods, logs: loadLogs, account: loadAccount, changelog: loadChangelog, panel: () => { loadConfig(); loadDiscord(); loadWebhook(); }, users: loadUsers, audit: () => loadAudit(true) })[t]?.();
+  ({ settings: loadProps, files: () => loadFiles(cwd), players: loadPlayers, backups: loadBackups, install: () => { loadInstall(); api('GET', '/api/server/import-status').then((s) => { if (s.state === 'running') watchImport(Date.now()); }).catch(() => {}); }, mods: loadMods, logs: loadLogs, account: loadAccount, changelog: loadChangelog, panel: () => { loadConfig(); loadDiscord(); loadWebhook(); }, users: loadUsers, audit: () => loadAudit(true) })[t]?.();
 }
 
 /* ---------- WebSocket / Konsole / Dashboard ---------- */
@@ -1472,6 +1472,7 @@ const AUDIT = {
   discord_config: ['fa-brands fa-discord', 'Discord-Login konfiguriert'], webhook_config: ['fa-solid fa-bell', 'Discord-Benachrichtigungen geändert'], webhook_test: ['fa-solid fa-paper-plane', 'Discord-Testnachricht gesendet'],
   mod_install: ['fa-solid fa-puzzle-piece', 'Mod/Plugin installiert'], mod_remove: ['fa-solid fa-puzzle-piece', 'Mod/Plugin entfernt'],
   backup_upload: ['fa-solid fa-upload', 'Backup hochgeladen'],
+  server_import: ['fa-solid fa-upload', 'Server hochgeladen'],
   backup_verify: ['fa-solid fa-shield-halved', 'Backup geprüft'], backup_copy_test: ['fa-solid fa-plug', 'Kopierziel getestet'], backup_copy_failed: ['fa-solid fa-triangle-exclamation', 'Backup-Kopie fehlgeschlagen', true], eula_accept: ['fa-solid fa-file-signature', 'EULA akzeptiert'], install: ['fa-solid fa-cloud-arrow-down', 'Server-Software installiert'],
   backup_create: ['fa-solid fa-box-archive', 'Backup erstellt'], backup_delete: ['fa-solid fa-trash', 'Backup gelöscht'], backup_restore: ['fa-solid fa-clock-rotate-left', 'Backup wiederhergestellt'],
   user_create: ['fa-solid fa-user-plus', 'Benutzer angelegt'], user_delete: ['fa-solid fa-user-minus', 'Benutzer gelöscht'], user_role: ['fa-solid fa-user-shield', 'Rolle geändert'],
@@ -2220,8 +2221,8 @@ $$('#plViews button').forEach((b) => { b.onclick = () => {
 }; });
 
 /* ---------- Vorhandenen Server verwenden ---------- */
-$('#adScan').onclick = act(async () => {
-  const d = await api('GET', '/api/server/detect');
+$('#adScan').onclick = act(async () => { adRender(await api('GET', '/api/server/detect')); });
+function adRender(d) {
   const box = $('#adResult'); box.textContent = '';
   if (!d.suggestion) {
     box.append(el('div', { className: 'ad-box warn' }, fa('fa-solid fa-triangle-exclamation'), el('div', {}, el('b', { textContent: 'Noch kein Server gefunden' }), ...d.notes.map((n) => el('p', { textContent: n })), el('p', { className: 'muted', textContent: 'Server-Ordner: ' + d.dir }))));
@@ -2249,7 +2250,7 @@ $('#adScan').onclick = act(async () => {
       toast('Übernommen. Du kannst den Server jetzt in der Konsole starten.');
       box.textContent = '';
     }) }, fa('fa-solid fa-check'), ' Übernehmen'))));
-});
+}
 
 /* ---------- Changelog ---------- */
 function clInline(s) { // **fett**, `Code`, [Text](Adresse) – ohne innerHTML
@@ -2369,6 +2370,65 @@ function uploadBackup(file) {
 }
 $('#bkUpload').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) uploadBackup(f); };
 $('#bkUpCancel').onclick = () => { if (bkUpXhr) bkUpXhr.abort(); else $('#bkUpBox').classList.add('hidden'); };
+
+/* ---------- Erster Upload: kompletten Server hochladen ---------- */
+let adXhr = null;
+const AD_STEPS = { check: 'Archiv wird geprüft …', extract: 'Wird entpackt …', swap: 'Wird eingerichtet …', detect: 'Server wird erkannt …' };
+function adUpFail(msg) { const box = $('#adUpBox'); box.classList.remove('hidden'); box.classList.add('err'); $('#adUpBar').parentElement.classList.add('hidden'); $('#adUpLabel').textContent = '⚠ ' + t(msg); $('#adUpCancel').textContent = t('Schließen'); adXhr = null; }
+async function watchImport(startedAt) {
+  const box = $('#adUpBox');
+  for (;;) {
+    let s = null;
+    try { s = await api('GET', '/api/server/import-status'); } catch {}
+    if (s && s.state === 'running') {
+      const sec = Math.round((Date.now() - (s.startedAt || startedAt)) / 1000);
+      box.classList.remove('hidden', 'err'); $('#adUpBar').parentElement.classList.remove('hidden'); $('#adUpBar').style.width = '100%';
+      $('#adUpLabel').textContent = `${s.name} – ${t(AD_STEPS[s.step] || 'Wird verarbeitet …')} (${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')})`;
+      $('#adUpCancel').textContent = t('Ausblenden');
+    } else if (s && s.state === 'done') {
+      box.classList.add('hidden');
+      toast(s.hadOld ? t('Fertig. Der bisherige Server-Ordner liegt jetzt unter') + ' ' + s.hadOld : t('Fertig.'));
+      adRender(s.result);
+      return;
+    } else if (s && s.state === 'error') { adUpFail(s.error); return; }
+    else if (s && s.state === 'idle') { box.classList.add('hidden'); return; }
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+}
+function uploadServer(file) {
+  if (adXhr) { toast('Es läuft schon ein Upload.', 'err'); return; }
+  if (!/\.(zip|tar\.gz|tgz)$/i.test(file.name)) { toast('Nur .zip, .tar.gz und .tgz sind möglich.', 'err'); return; }
+  const box = $('#adUpBox'), bar = $('#adUpBar'), label = $('#adUpLabel');
+  const fd = new FormData(); fd.append('file', file);
+  const t0 = Date.now();
+  $('#adResult').textContent = '';
+  box.classList.remove('hidden', 'err'); bar.parentElement.classList.remove('hidden'); bar.style.width = '0%'; label.textContent = `${file.name} – ${t('wird gestartet …')}`; $('#adUpCancel').textContent = t('Abbrechen');
+  const xhr = adXhr = new XMLHttpRequest();
+  xhr.upload.onprogress = (e) => {
+    if (!e.lengthComputable) return;
+    const pct = Math.min(100, (e.loaded / e.total) * 100), sec = (Date.now() - t0) / 1000 || 1;
+    bar.style.width = pct.toFixed(1) + '%';
+    label.textContent = pct >= 100 ? `${file.name} – ${t('wird gespeichert …')}` : `${file.name} – ${pct.toFixed(0)} % (${fmtBytes(e.loaded)} / ${fmtBytes(e.total)}, ${fmtBytes(e.loaded / sec)}/s)`;
+  };
+  xhr.onload = () => {
+    adXhr = null;
+    let r = {}; try { r = JSON.parse(xhr.responseText); } catch {}
+    if (xhr.status === 401) return showLogin();
+    if (xhr.status >= 200 && xhr.status < 300) watchImport(Date.now());
+    else adUpFail(r.error || (xhr.status === 413 ? 'Die Datei ist zu groß für den Webserver davor.' : 'Upload fehlgeschlagen (Status ' + xhr.status + ').'));
+  };
+  xhr.onerror = () => adUpFail('Verbindung unterbrochen. Bei großen Dateien hinter einem Reverse-Proxy liegt es oft an dessen Größenlimit oder Zeitlimit.');
+  xhr.onabort = () => { adXhr = null; box.classList.add('hidden'); toast('Upload abgebrochen.'); };
+  xhr.open('POST', '/api/server/import');
+  xhr.send(fd);
+}
+$('#adUpload').onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  if (!(await uiConfirm('Server hochladen?', `„${f.name}“ wird entpackt und ersetzt den Inhalt des Server-Ordners. Ein vorhandener Server-Ordner bleibt als „server.before-import“ erhalten. Der Server muss gestoppt sein.`, { okText: 'Hochladen', icon: 'fa-solid fa-upload' }))) return;
+  uploadServer(f);
+};
+$('#adUpCancel').onclick = () => { if (adXhr) adXhr.abort(); else $('#adUpBox').classList.add('hidden'); };
 
 // Sprache umschalten (Deutsch / English)
 $$('.lang-seg button').forEach((b) => {
