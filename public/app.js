@@ -138,7 +138,7 @@ async function api(method, url, body) {
   const r = await fetch(url, opt);
   const data = await r.json().catch(() => ({}));
   if (r.status === 401 && url !== '/api/login') { showLogin(); throw new Error('Nicht angemeldet'); }
-  if (!r.ok) throw new Error(data.error || 'Fehler ' + r.status);
+  if (!r.ok) throw Object.assign(new Error(data.error || 'Fehler ' + r.status), { status: r.status });
   return data;
 }
 let toastTimer;
@@ -2388,9 +2388,22 @@ function chunkedUpload(file, kind, ui) {
     await Promise.all(Array.from({ length: Math.min(PAR, todo.length || 1) }, worker));
     if (cancelled) throw Object.assign(new Error('abgebrochen'), { aborted: true });
     if (fatal) throw fatal;
-    ui.onStatus(t('wird geprüft …'));
-    const r = await api('POST', `/api/uploads/${up.id}/finish`, {});
+    ui.onStatus(t('wird geprüft …') + ' 0 %');
+    let r = await api('POST', `/api/uploads/${up.id}/finish`, {});
     try { localStorage.removeItem(key); } catch {}
+    if (kind === 'backup' && r.started) { // Prüfung läuft im Hintergrund auf dem Server: Fortschritt abfragen
+      for (;;) {
+        await new Promise((res) => setTimeout(res, 1000));
+        if (cancelled) throw Object.assign(new Error('abgebrochen'), { aborted: true });
+        let st = null; try { st = await api('GET', '/api/uploads/' + up.id); } catch (e) { if (e.status === 404) throw new Error(t('Upload nicht gefunden (abgelaufen?)')); continue; }
+        const j = st.job;
+        if (!j) continue;
+        if (j.state === 'error') throw new Error(j.error);
+        if (j.state === 'done') { r = { ok: true, name: j.name }; break; }
+        ui.onStatus(`${t('wird geprüft …')} ${j.pct} %`);
+        if (ui.onCheck) ui.onCheck(j.pct);
+      }
+    }
     return r;
   })();
   promise.cancel = () => { cancelled = true; xhrs.forEach((x) => x.abort()); try { const id = localStorage.getItem(key); localStorage.removeItem(key); if (id) api('DELETE', '/api/uploads/' + id).catch(() => {}); } catch {} };
@@ -2407,6 +2420,7 @@ function uploadBackup(file) {
   const fail = (msg) => { bkUp = null; box.classList.add('err'); bar.parentElement.classList.add('hidden'); label.textContent = '⚠ ' + file.name + ' – ' + t(msg); $('#bkUpCancel').textContent = t('Schließen'); };
   const p = bkUp = chunkedUpload(file, 'backup', {
     onStatus: (s) => { label.textContent = `${file.name} – ${s}`; },
+    onCheck: (pct) => { bar.style.width = pct + '%'; },
     onProgress: (l, tot, sp) => { const pct = (l / tot) * 100; bar.style.width = pct.toFixed(1) + '%'; label.textContent = `${file.name} – ${pct.toFixed(0)} % (${fmtBytes(l)} / ${fmtBytes(tot)}, ${fmtBytes(sp)}/s)`; },
   });
   p.then((r) => { bkUp = null; box.classList.add('hidden'); toast(t('Backup hochgeladen:') + ' ' + r.name); loadBackups(); })
@@ -2425,8 +2439,8 @@ async function watchImport(startedAt) {
     try { s = await api('GET', '/api/server/import-status'); } catch {}
     if (s && s.state === 'running') {
       const sec = Math.round((Date.now() - (s.startedAt || startedAt)) / 1000);
-      box.classList.remove('hidden', 'err'); $('#adUpBar').parentElement.classList.remove('hidden'); $('#adUpBar').style.width = '100%';
-      $('#adUpLabel').textContent = `${s.name} – ${t(AD_STEPS[s.step] || 'Wird verarbeitet …')} (${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')})`;
+      box.classList.remove('hidden', 'err'); $('#adUpBar').parentElement.classList.remove('hidden'); $('#adUpBar').style.width = (s.pct != null ? s.pct : 100) + '%';
+      $('#adUpLabel').textContent = `${s.name} – ${t(AD_STEPS[s.step] || 'Wird verarbeitet …')}${s.pct != null ? ' ' + s.pct + ' %' : ''} (${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')})`;
       $('#adUpCancel').textContent = t('Ausblenden');
     } else if (s && s.state === 'done') {
       box.classList.add('hidden');

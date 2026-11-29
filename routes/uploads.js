@@ -43,6 +43,9 @@ const chunkCount = (size) => Math.ceil(size / CHUNK);
 const chunkLen = (s, i) => Math.min(CHUNK, s.size - i * CHUNK);
 async function drop(s) { sessions.delete(s.id); await fsp.rm(partFile(s.id), { force: true }).catch(() => {}); await fsp.rm(metaFile(s.id), { force: true }).catch(() => {}); }
 
+// Nach dem Verarbeiten bleibt nur das Ergebnis kurz abrufbar (die Datei ist weg bzw. verschoben)
+async function keepResult(s) { s.done = true; await fsp.rm(partFile(s.id), { force: true }).catch(() => {}); await fsp.rm(metaFile(s.id), { force: true }).catch(() => {}); setTimeout(() => sessions.delete(s.id), 10 * 60000).unref(); }
+
 // Upload anlegen (oder einen vorhandenen mit gleicher Datei fortsetzen)
 app.post('/api/uploads', wrap(async (req, res) => {
   const { kind, name, size } = req.body || {};
@@ -54,8 +57,8 @@ app.post('/api/uploads', wrap(async (req, res) => {
   const sz = Number(size);
   if (!Number.isInteger(sz) || sz <= 0 || sz > MAX_SIZE) throw httpError(400, 'Ungültige Dateigröße');
   // gleiche Datei vom gleichen Benutzer: fortsetzen
-  for (const s of sessions.values()) if (s.user === req.user && s.kind === kind && s.name === nm && s.size === sz) return res.json({ id: s.id, chunk: CHUNK, got: [...s.got], resumed: true });
-  const mineCount = [...sessions.values()].filter((s) => s.user === req.user).length;
+  for (const s of sessions.values()) if (!s.done && s.user === req.user && s.kind === kind && s.name === nm && s.size === sz) return res.json({ id: s.id, chunk: CHUNK, got: [...s.got], resumed: true });
+  const mineCount = [...sessions.values()].filter((s) => !s.done && s.user === req.user).length;
   if (mineCount >= 3) throw httpError(409, 'Es sind schon mehrere unfertige Uploads offen. Schließe sie ab oder brich sie ab.');
   const disk = await diskInfo(DIR).catch(() => null);
   if (disk && disk.free < sz * 2.1) throw httpError(507, 'Zu wenig Speicherplatz für den Upload (gebraucht wird etwa das Doppelte der Dateigröße, solange er verarbeitet wird).');
@@ -66,7 +69,7 @@ app.post('/api/uploads', wrap(async (req, res) => {
   await saveMeta(s);
   res.json({ id, chunk: CHUNK, got: [], resumed: false });
 }));
-app.get('/api/uploads/:id', wrap(async (req, res) => { const s = mine(req); res.json({ id: s.id, kind: s.kind, name: s.name, size: s.size, chunk: CHUNK, got: [...s.got] }); }));
+app.get('/api/uploads/:id', wrap(async (req, res) => { const s = mine(req); res.json({ id: s.id, kind: s.kind, name: s.name, size: s.size, chunk: CHUNK, got: [...s.got], job: s.job || null }); }));
 
 // Ein Block (roher Inhalt im Body)
 app.put('/api/uploads/:id/:index', wrap(async (req, res) => {
@@ -92,17 +95,21 @@ app.put('/api/uploads/:id/:index', wrap(async (req, res) => {
 // Fertig: alle Blöcke sind da, die Datei wird verarbeitet
 app.post('/api/uploads/:id/finish', wrap(async (req, res) => {
   const s = mine(req);
-  if (s.busy) throw httpError(409, 'Wird schon verarbeitet');
+  if (s.busy || s.done) throw httpError(409, 'Wird schon verarbeitet');
   const missing = [];
   for (let i = 0; i < chunkCount(s.size); i++) if (!s.got.has(i)) missing.push(i);
   if (missing.length) throw httpError(409, `Es fehlen noch ${missing.length} Blöcke. Bitte den Upload fortsetzen.`);
   s.busy = true;
   const file = partFile(s.id);
   try {
-    if (s.kind === 'backup') {
-      const name = await ingestBackup(file, s.name, s.size, ctxOf(req));
-      await drop(s);
-      return res.json({ ok: true, name });
+    if (s.kind === 'backup') { // Prüfen dauert bei mehreren GB lange: im Hintergrund, mit Fortschritt (GET /api/uploads/:id)
+      const ctx = ctxOf(req);
+      s.job = { state: 'running', pct: 0, name: '', error: '' };
+      const job = s.job;
+      ingestBackup(file, s.name, s.size, ctx, (f) => { job.pct = Math.round(f * 100); })
+        .then((name) => { job.name = name; job.state = 'done'; return keepResult(s); })
+        .catch((e) => { job.state = 'error'; job.error = e.message || 'Fehlgeschlagen'; return keepResult(s); });
+      return res.json({ ok: true, started: true });
     }
     startImport(file, s.name, ctxOf(req)); // löscht die Datei selbst, wenn fertig
     sessions.delete(s.id); await fsp.rm(metaFile(s.id), { force: true }).catch(() => {});

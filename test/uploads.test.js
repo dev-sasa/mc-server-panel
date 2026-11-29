@@ -21,6 +21,11 @@ before(async () => {
 });
 after(async () => { await p.stop(); });
 
+async function job(id) {
+  for (let i = 0; i < 120; i++) { const r = await a.get(`/api/uploads/${id}`); if (r.json.job && r.json.job.state !== 'running') return r.json.job; await new Promise((x) => setTimeout(x, 250)); }
+  throw new Error('Zeitüberschreitung');
+}
+
 test('Upload in Stücken: ungeordnet, Fortsetzen, falsche Länge, unvollständig, fertig', async () => {
   assert.ok(file.length > CHUNK, 'Testdatei braucht zwei Blöcke');
   const s = await a.post('/api/uploads', { kind: 'backup', name: 'mein-backup.tar.gz', size: file.length });
@@ -35,9 +40,11 @@ test('Upload in Stücken: ungeordnet, Fortsetzen, falsche Länge, unvollständig
   for (let i = 0; i < n - 1; i++) assert.equal((await a.put(`/api/uploads/${id}/${i}`, file.subarray(i * CHUNK, (i + 1) * CHUNK))).status, 200);
   const f = await a.post(`/api/uploads/${id}/finish`);
   assert.equal(f.status, 200, f.text);
-  assert.match(f.json.name, /^upload-mein-backup/);
-  assert.ok(fs.readFileSync(path.join(p.dir, 'backups', f.json.name)).equals(file));
-  assert.equal((await a.get(`/api/uploads/${id}`)).status, 404);
+  assert.equal(f.json.started, true);
+  const j = await job(id);
+  assert.equal(j.state, 'done', JSON.stringify(j));
+  assert.match(j.name, /^upload-mein-backup/);
+  assert.ok(fs.readFileSync(path.join(p.dir, 'backups', j.name)).equals(file));
 });
 
 test('Upload: Art, Name, Größe und fremde Zugriffe werden geprüft', async () => {
@@ -47,8 +54,9 @@ test('Upload: Art, Name, Größe und fremde Zugriffe werden geprüft', async () 
   assert.equal((await a.get('/api/uploads/' + 'a'.repeat(24))).status, 404);
   const s = await a.post('/api/uploads', { kind: 'backup', name: 'kaputt.tar.gz', size: 10 });
   assert.equal((await a.put(`/api/uploads/${s.json.id}/0`, Buffer.from('1234567890'))).status, 200);
-  assert.equal((await a.post(`/api/uploads/${s.json.id}/finish`)).status, 422); // kein gültiges Archiv
-  assert.equal((await a.get(`/api/uploads/${s.json.id}`)).status, 404); // kaputte Datei wurde verworfen
+  assert.equal((await a.post(`/api/uploads/${s.json.id}/finish`)).status, 200);
+  const j = await job(s.json.id);
+  assert.equal(j.state, 'error', JSON.stringify(j)); // kein gültiges Archiv
 });
 
 test('Server-Upload in Stücken startet den Import', async () => {

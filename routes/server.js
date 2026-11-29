@@ -6,7 +6,7 @@ const path = require('path');
 const { app } = require('../lib/app');
 const { parseTarget } = require('../lib/backupUtil');
 const { detect } = require('../lib/detect');
-const { inspectArchive, streamLines } = require('../lib/backupUtil');
+const { extractTar, inspectArchive, streamLines } = require('../lib/backupUtil');
 const multer = require('multer');
 const { pushLog } = require('../lib/minecraft');
 const { clearSessionCookie, dropSessions, findUser } = require('../lib/auth');
@@ -109,8 +109,8 @@ app.post('/api/server/adopt', wrap(async (req, res) => {
 const importUpload = multer({ dest: path.join(path.dirname(path.resolve(config.serverDir)), '.import-tmp'), limits: { fileSize: 32 * 1024 ** 3, files: 1 } });
 let importJob = null; // { name, state: 'running' | 'done' | 'error', step, startedAt, error, result }
 const isZip = (n) => /\.zip$/i.test(n);
-async function checkImportArchive(file, zip) {
-  if (!zip) return inspectArchive(file, null); // gültig, sichere Pfade, keine Symlinks
+async function checkImportArchive(file, zip, onProgress) {
+  if (!zip) return inspectArchive(file, null, onProgress); // gültig, sichere Pfade, keine Symlinks
   let count = 0;
   await streamLines('unzip', ['-Z1', file], (n) => { count++; if (n.startsWith('/') || n.split('/').includes('..')) throw httpError(422, 'Das Archiv enthält unsichere Pfade und wird abgelehnt'); });
   await streamLines('unzip', ['-Z', file], (l) => { if (/^l/.test(l)) throw httpError(422, 'Das Archiv enthält Verknüpfungen (Symlinks) und wird aus Sicherheitsgründen abgelehnt'); });
@@ -121,12 +121,16 @@ async function runImport(file, name) {
   const parent = path.dirname(base);
   const zip = isZip(name);
   importJob.step = 'check';
-  await checkImportArchive(file, zip);
+  importJob.pct = 0;
+  const job = importJob;
+  await checkImportArchive(file, zip, (f) => { job.pct = Math.round(f * 100); });
+  job.pct = 0;
   importJob.step = 'extract';
   const tmp = await fsp.mkdtemp(path.join(parent, '.import-'));
   try {
     if (zip) await run('unzip', ['-q', '-o', file, '-d', tmp]);
-    else await run('tar', ['-xzf', file, '-C', tmp, '--no-same-owner']);
+    else await extractTar(file, tmp, (f) => { job.pct = Math.round(f * 100); });
+    job.pct = null;
     // Liegt alles in einem einzigen Ordner (zum Beispiel „mein-server/“), wird dieser Ordner der Server-Ordner
     let src = tmp;
     const entries = (await fsp.readdir(tmp)).filter((n) => n !== '__MACOSX' && n !== '.DS_Store');
@@ -150,7 +154,7 @@ function startImport(filePath, name, ctx) {
   if (S.proc) throw httpError(409, 'Bitte zuerst den Server stoppen');
   if (S.restoring || S.backupBusy || S.installBusy) throw httpError(409, 'Es läuft gerade ein Backup, eine Wiederherstellung oder eine Installation – bitte warten.');
   S.restoring = true; S.backupBusy = true;
-  importJob = { name, state: 'running', step: 'check', startedAt: Date.now(), error: '', result: null, hadOld: '' };
+  importJob = { name, state: 'running', step: 'check', pct: null, startedAt: Date.now(), error: '', result: null, hadOld: '' };
   const job = importJob;
   pushLog(`[Panel] Server-Upload ${name} wird verarbeitet …`);
   runImport(filePath, name)

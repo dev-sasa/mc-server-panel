@@ -84,14 +84,14 @@ app.get('/api/backups', wrap(async (req, res) => {
 }));
 // Ein Backup hochladen (zum Beispiel von einem anderen Server oder aus der Kopie an einem zweiten Ort)
 // Nimmt eine fertig hochgeladene Datei als Backup auf (Prüfung, Namen vergeben, in den Backup-Ordner verschieben). Gibt den Namen zurück.
-async function ingestBackup(tmpPath, originalName, size, ctx) {
+async function ingestBackup(tmpPath, originalName, size, ctx, onProgress) {
   let name = path.basename(String(originalName)).replace(/[^\w.\-]+/g, '_').replace(/^\.+/, '');
   name = name.replace(/\.tgz$/i, '.tar.gz');
   if (!BACKUP_RE.test(name)) throw httpError(400, 'Nur Dateien im Format .tar.gz (oder .tgz) sind möglich');
   await fsp.mkdir(config.backupDir, { recursive: true });
   const disk = await diskInfo(config.backupDir).catch(() => null);
   if (disk && disk.free < size * 1.05) throw httpError(507, `Zu wenig Speicherplatz: frei ${fmtBytes(disk.free)}, die Datei ist ${fmtBytes(size)} groß.`);
-  await inspectArchive(tmpPath, null); // gültig, sichere Pfade, keine Symlinks – ob alles in „server/“ liegt oder direkt im Archiv, ist beides erlaubt
+  await inspectArchive(tmpPath, null, onProgress); // gültig, sichere Pfade, keine Symlinks – ob alles in „server/“ liegt oder direkt im Archiv, ist beides erlaubt
   if (!name.startsWith('upload-')) name = 'upload-' + name; // „upload-“ wird nie automatisch aufgeräumt
   if (fs.existsSync(path.join(config.backupDir, name))) name = name.replace(/\.tar\.gz$/, '') + '-' + Date.now() + '.tar.gz';
   await fsp.rename(tmpPath, path.join(config.backupDir, name)).catch(async () => { await fsp.copyFile(tmpPath, path.join(config.backupDir, name)); }); // Umbenennen, notfalls Kopieren
