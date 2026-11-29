@@ -2431,6 +2431,7 @@ $('#bkUpCancel').onclick = () => { if (bkUp) bkUp.cancel(); else $('#bkUpBox').c
 
 /* ---------- Erster Upload: kompletten Server hochladen ---------- */
 let adUp = null;
+const AD_STEPS = { check: 'Archiv wird geprüft …', extract: 'Wird entpackt …', swap: 'Wird eingerichtet …', detect: 'Server wird erkannt …' };
 function adUpFail(msg) { const box = $('#adUpBox'); box.classList.remove('hidden'); box.classList.add('err'); $('#adUpBar').parentElement.classList.add('hidden'); $('#adUpLabel').textContent = '⚠ ' + t(msg); $('#adUpCancel').textContent = t('Schließen'); adUp = null; }
 async function watchImport(startedAt) {
   const box = $('#adUpBox');
