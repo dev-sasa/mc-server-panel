@@ -4,9 +4,12 @@
 
 All notable changes to this project are listed here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.0.5] – 2026-11-29
 
 ### Fixed
+- Linking a Minecraft name ("My account", user management) always said "Mojang is currently unreachable", because the request header was missing after the module split.
+- Saving `server.properties` in the panel failed with "propsCacheT is not defined".
+- The progress display of the server upload stayed at 0 % after the transfer.
 - **Large uploads stopped after five minutes** (for example at 66% of a 2.3 GB backup): Node.js ends a request after 300 seconds by default. The panel now lifts this limit for receiving data (`MCPANEL_REQUEST_TIMEOUT_MS` sets it again).
 - The "System RAM" tile showed almost "full" on Linux because the file cache counted as used. It now uses the truly available memory (`MemAvailable`, like the "available" column of `free -h`).
 - The console filled up every 30 seconds with "Unknown or incomplete command" and "tps<--[HERE]" when the server does not know `tps` (for example Fabric with a new Minecraft). Newer versions write command responses to the log with the prefix "System chat:", which the detection did not understand. The panel now switches to `tick query` and hides the responses. If the format is not recognized at all, it stops asking after three attempts.
@@ -104,6 +107,7 @@ First published version.
 - Dev mode with a simulated Minecraft server (`npm run dev`).
 - Guide for installation on a Linux server (`INSTALLATION.md`).
 
+[1.0.5]: https://github.com/dev-sasa/mc-server-panel/releases/tag/v1.0.5
 [1.0.4]: https://github.com/dev-sasa/mc-server-panel/releases/tag/v1.0.4
 [1.0.3]: https://github.com/dev-sasa/mc-server-panel/releases/tag/v1.0.3
 [1.0.2]: https://github.com/dev-sasa/mc-server-panel/releases/tag/v1.0.2

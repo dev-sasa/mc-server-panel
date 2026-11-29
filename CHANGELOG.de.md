@@ -4,9 +4,12 @@
 
 Alle wichtigen Änderungen an diesem Projekt stehen hier. Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
-## [Unveröffentlicht]
+## [1.0.5] – 2026-11-29
 
 ### Behoben
+- Das Verknüpfen eines Minecraft-Namens („Mein Konto“, Benutzerverwaltung) meldete immer „Mojang gerade nicht erreichbar“, weil nach der Aufteilung in Module die Kennung der Anfrage fehlte.
+- Das Speichern der `server.properties` im Panel schlug mit „propsCacheT is not defined“ fehl.
+- Die Fortschrittsanzeige des Server-Uploads blieb nach der Übertragung bei 0 % stehen.
 - **Große Uploads brachen nach fünf Minuten ab** (zum Beispiel bei 66 % eines 2,3-GB-Backups): Node.js beendet eine Anfrage standardmäßig nach 300 Sekunden. Das Panel setzt dieses Limit für das Empfangen jetzt außer Kraft (`MCPANEL_REQUEST_TIMEOUT_MS` stellt es wieder ein).
 - Die Kachel „System-RAM“ zeigte unter Linux fast „voll“, weil der Datei-Cache als belegt zählte. Sie nutzt jetzt den wirklich verfügbaren Speicher (`MemAvailable`, wie die Spalte „available“ bei `free -h`).
 - Die Konsole füllte sich alle 30 Sekunden mit „Unknown or incomplete command“ und „tps<--[HERE]“, wenn der Server kein `tps` kennt (zum Beispiel Fabric mit neuem Minecraft). Neuere Versionen schreiben Befehlsantworten mit dem Vorsatz „System chat:“ ins Log, das hat die Erkennung nicht verstanden. Jetzt schaltet das Panel auf `tick query` um und blendet die Antworten aus. Wird das Format gar nicht erkannt, fragt es nach drei Versuchen nicht mehr nach.
@@ -104,6 +107,7 @@ Erste veröffentlichte Version.
 - Dev-Modus mit simuliertem Minecraft-Server (`npm run dev`).
 - Anleitung für die Installation auf einem Linux-Server (`INSTALLATION.de.md`).
 
+[1.0.5]: https://github.com/dev-sasa/mc-server-panel/releases/tag/v1.0.5
 [1.0.4]: https://github.com/dev-sasa/mc-server-panel/releases/tag/v1.0.4
 [1.0.3]: https://github.com/dev-sasa/mc-server-panel/releases/tag/v1.0.3
 [1.0.2]: https://github.com/dev-sasa/mc-server-panel/releases/tag/v1.0.2
