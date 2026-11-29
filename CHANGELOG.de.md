@@ -7,6 +7,8 @@ Alle wichtigen Änderungen an diesem Projekt stehen hier. Das Format orientiert 
 ## [Unveröffentlicht]
 
 ### Geändert
+- **Große Backups:** Das Wiederherstellen läuft jetzt im Hintergrund auf dem Server. Die Seite zeigt eine Fortschrittsanzeige mit Laufzeit und fragt den Stand ab, statt eine einzige lange Anfrage offen zu halten, die bei mehreren GB gern abriss („Failed to fetch“). Man kann das Fenster schließen oder die Seite neu laden, der Stand bleibt sichtbar. Die Inhaltsliste großer Archive wird ebenfalls im Hintergrund gelesen. Währenddessen sind Backups und Serverstart gesperrt.
+- Beim vollständigen Wiederherstellen prüft das Panel vorher, ob das Archiv alles im Ordner `server` enthält. Archive von anderen Panels (zum Beispiel mit UUID-Namen) werden mit einer klaren Meldung abgelehnt, ohne den laufenden Server anzutasten.
 - Der Upload von Backups ist nach dem Hochladen schneller: Das Panel prüft das Archiv in einem Durchgang statt in drei und benennt die Datei um, statt sie zu kopieren. Außerdem scheitert die Prüfung nicht mehr bei Archiven mit extrem vielen Dateien.
 - Fehler beim Hochladen eines Backups bleiben jetzt als roter Hinweis stehen, bis du sie schließt, statt nach wenigen Sekunden zu verschwinden. Bei Verbindungsabbrüchen und zu großen Dateien (Webserver-Limit) steht ein Hinweis zur Ursache.
 

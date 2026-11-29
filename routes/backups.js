@@ -9,7 +9,7 @@ const { app } = require('../lib/app');
 const { S, audit, config, ctxOf, httpError, run, sleep, wrap } = require('../lib/core');
 const { pushLog, sendCommand } = require('../lib/minecraft');
 const { notify } = require('../lib/notify');
-const { assertSpace, copyToTarget, diskInfo, inspectArchive, testTarget, verifyArchive } = require('../lib/backupUtil');
+const { assertSpace, copyToTarget, diskInfo, inspectArchive, testTarget, topFolders, verifyArchive } = require('../lib/backupUtil');
 
 const fmtBytes = (n) => (n >= 1024 ** 3 ? (n / 1024 ** 3).toFixed(1) + ' GB' : n >= 1024 ** 2 ? Math.round(n / 1024 ** 2) + ' MB' : Math.round(n / 1024) + ' KB');
 // Die Datei wird gleich im Backup-Ordner zwischengespeichert, dann genügt am Ende ein Umbenennen statt Kopieren (bei GB-großen Dateien ein großer Unterschied)
@@ -173,10 +173,24 @@ function listBackupTree(file, mtime) {
     });
   });
 }
+// Die Inhaltsliste liest das ganze Archiv und dauert bei großen Welten Minuten. Sie läuft im Hintergrund; die Seite fragt nach (pending).
+const treeJobs = new Map(); // Schlüssel -> { promise, error }
 app.get('/api/backups/:name/contents', wrap(async (req, res) => {
   const file = backupName(req);
   const st = await fsp.stat(file).catch(() => { throw httpError(404, 'Backup nicht gefunden'); });
-  try { res.json(await listBackupTree(file, st.mtimeMs)); } catch (e) { throw httpError(500, e.message); }
+  const key = file + ':' + st.mtimeMs;
+  let job = treeJobs.get(key);
+  if (!job) {
+    job = { error: null, done: false };
+    job.promise = listBackupTree(file, st.mtimeMs).then((r) => { job.done = true; job.result = r; }, (e) => { job.done = true; job.error = e; });
+    treeJobs.set(key, job);
+    setTimeout(() => treeJobs.delete(key), 30 * 60 * 1000).unref();
+  }
+  if (!job.done) await Promise.race([job.promise, new Promise((r) => setTimeout(r, 3000))]); // kleine Archive sind sofort da
+  if (!job.done) return res.json({ pending: true });
+  treeJobs.delete(key);
+  if (job.error) throw httpError(500, job.error.message);
+  res.json(job.result);
 }));
 
 function cleanRestorePaths(list) {
@@ -188,11 +202,9 @@ function cleanRestorePaths(list) {
   }
   return out.filter((p) => !out.some((q) => q !== p && p.startsWith(q + '/'))); // Unterpunkte entfallen, wenn der Ordner schon gewählt ist
 }
-app.post('/api/backups/:name/restore', wrap(async (req, res) => {
-  if (S.proc) throw httpError(409, 'Bitte zuerst den Server stoppen');
-  const file = backupName(req);
-  if (Array.isArray(req.body.paths) && req.body.paths.length) { // nur ausgewählte Ordner/Dateien zurückspielen
-    const paths = cleanRestorePaths(req.body.paths);
+async function doRestore(file, bodyPaths, ctx) {
+  if (Array.isArray(bodyPaths) && bodyPaths.length) { // nur ausgewählte Ordner/Dateien zurückspielen
+    const paths = cleanRestorePaths(bodyPaths);
     const base = path.resolve(config.serverDir);
     const baseName = path.basename(base);
     const old = base + '.before-restore';
@@ -217,10 +229,13 @@ app.post('/api/backups/:name/restore', wrap(async (req, res) => {
       }
       throw e;
     }
-    audit(ctxOf(req), 'backup_restore', `${path.basename(file)} (Auswahl: ${paths.join(', ').slice(0, 300)})`);
-    return res.json({ ok: true, note: `${paths.length} Eintrag/Einträge wiederhergestellt. Der vorherige Stand liegt unter ${old}.` });
+    audit(ctx, 'backup_restore', `${path.basename(file)} (Auswahl: ${paths.join(', ').slice(0, 300)})`);
+    return `${paths.length} Eintrag/Einträge wiederhergestellt. Der vorherige Stand liegt unter ${old}.`;
   }
   const base = path.resolve(config.serverDir);
+  // Vor dem Austauschen prüfen, ob das Archiv wirklich den Server-Ordner enthält – sonst würde der aktuelle Server beiseitegelegt und nichts zurückgespielt
+  const tops = await topFolders(file);
+  if (tops.length !== 1 || tops[0] !== path.basename(base)) throw httpError(422, `Dieses Archiv hat nicht die Form eines Backups dieses Panels (alles in einem Ordner „${path.basename(base)}“, gefunden: ${tops.slice(0, 4).join(', ')}). Es wurde nichts verändert. Entpacke es stattdessen im Server-Ordner und binde ihn unter „Installation → Server-Ordner prüfen“ ein.`);
   const old = base + '.before-restore';
   await fsp.rm(old, { recursive: true, force: true });
   await fsp.rename(base, old);
@@ -231,8 +246,31 @@ app.post('/api/backups/:name/restore', wrap(async (req, res) => {
     await fsp.rename(old, base);
     throw e;
   }
-  audit(ctxOf(req), 'backup_restore', path.basename(file));
-  res.json({ ok: true, note: `Wiederhergestellt. Der vorherige Stand liegt unter ${old}.` });
-}));
+  audit(ctx, 'backup_restore', path.basename(file));
+  return `Wiederhergestellt. Der vorherige Stand liegt unter ${old}.`;
+}
 
 module.exports = { createBackup, listBackups, pruneBackups };
+
+// Wiederherstellen: wahlweise sofort (Standard) oder als Hintergrundaufgabe (async: true) – bei großen Backups dauert es Minuten, und eine so lange offene Anfrage reißt gern ab
+let restoreJob = null; // { name, state: 'running' | 'done' | 'error', startedAt, note, error }
+app.post('/api/backups/:name/restore', wrap(async (req, res) => {
+  if (S.proc) throw httpError(409, 'Bitte zuerst den Server stoppen');
+  const file = backupName(req);
+  if (S.restoring || S.backupBusy) throw httpError(409, 'Es läuft gerade ein Backup oder eine Wiederherstellung – bitte warten.');
+  const ctx = ctxOf(req);
+  if (!req.body.async) {
+    S.restoring = true; S.backupBusy = true;
+    try { return res.json({ ok: true, note: await doRestore(file, req.body.paths, ctx) }); } finally { S.restoring = false; S.backupBusy = false; }
+  }
+  if (!fs.existsSync(file)) throw httpError(404, 'Backup nicht gefunden');
+  S.restoring = true; S.backupBusy = true;
+  restoreJob = { name: path.basename(file), state: 'running', startedAt: Date.now(), note: '', error: '' };
+  const job = restoreJob;
+  pushLog(`[Panel] Wiederherstellung von ${job.name} gestartet …`);
+  doRestore(file, req.body.paths, ctx).then((note) => { job.state = 'done'; job.note = note; pushLog('[Panel] ' + note); })
+    .catch((e) => { job.state = 'error'; job.error = e.message || 'Fehlgeschlagen'; pushLog('[Panel] Wiederherstellung fehlgeschlagen: ' + job.error); })
+    .finally(() => { S.restoring = false; S.backupBusy = false; });
+  res.json({ ok: true, started: true });
+}));
+app.get('/api/backups/restore-status', (req, res) => res.json(restoreJob || { state: 'idle' }));

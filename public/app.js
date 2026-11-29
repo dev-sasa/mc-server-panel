@@ -1071,6 +1071,7 @@ async function loadBackups() {
   try {
     const { items, disk, copy } = await api('GET', '/api/backups');
     renderBkInfo(items, disk, copy);
+    if (!rsDlg.open) api('GET', '/api/backups/restore-status').then((s) => { if (s.state === 'running') watchRestore(); }).catch(() => {});
     const t = $('#bkTable'); t.textContent = '';
     t.append(el('tr', {}, ...['Datei', 'Größe', 'Erstellt', ''].map((x) => el('th', { textContent: x }))));
     if (!items.length) {
@@ -1152,7 +1153,15 @@ async function applyRsMode() {
   $('#rsTree').textContent = '';
   $('#rsTree').append(el('div', { className: 'rs-load' }, fa('fa-solid fa-spinner fa-spin'), ' Backup wird gelesen … (bei großen Welten kann das etwas dauern)'));
   try {
-    rsTree = await api('GET', `/api/backups/${encodeURIComponent(rsBackup.name)}/contents`);
+    const token = rsBackup; // abbrechen, wenn der Dialog inzwischen ein anderes Backup zeigt oder geschlossen wurde
+    let r = await api('GET', `/api/backups/${encodeURIComponent(rsBackup.name)}/contents`);
+    for (let i = 0; r.pending && i < 600; i++) { // bis zu etwa 20 Minuten
+      await new Promise((ok) => setTimeout(ok, 2000));
+      if (rsBackup !== token || !rsDlg.open) return;
+      r = await api('GET', `/api/backups/${encodeURIComponent(rsBackup.name)}/contents`);
+    }
+    if (r.pending) throw new Error('Das Backup ist sehr groß und wird noch gelesen. Bitte später erneut versuchen.');
+    rsTree = r;
     if (rsMode === 'pick') renderRsTree();
   } catch (e) { $('#rsErr').textContent = e.message; $('#rsTree').textContent = ''; }
 }
@@ -1178,13 +1187,35 @@ $('#rsForm').addEventListener('submit', async (e) => {
   }
   const ok = $('#rsOk'); ok.disabled = true;
   try {
-    const r = await api('POST', `/api/backups/${encodeURIComponent(rsBackup.name)}/restore`, body);
-    rsDlg.close();
-    toast(r.note);
-    loadBackups();
-  } catch (err) { $('#rsErr').textContent = err.message; }
+    body.async = true;
+    await api('POST', `/api/backups/${encodeURIComponent(rsBackup.name)}/restore`, body);
+    await watchRestore();
+  } catch (err) { $('#rsErr').textContent = err.message; showRsProgress(false); }
   ok.disabled = false;
 });
+// Fortschritt einer laufenden Wiederherstellung anzeigen (auch nach einem Neuladen der Seite)
+function showRsProgress(on, title = '', text = '') {
+  $('#rsProgress').classList.toggle('hidden', !on);
+  ['rsMode', 'rsAllHint', 'rsPick'].forEach((id) => $('#' + id).classList.toggle('hidden', on));
+  $('#rsOk').classList.toggle('hidden', on); $('#rsCancel').textContent = on ? t('Im Hintergrund weiterlaufen lassen') : t('Abbrechen');
+  if (on) { $('#rsProgTitle').textContent = title; $('#rsProgText').textContent = text; }
+  else { $('#rsAllHint').classList.toggle('hidden', rsMode !== 'all'); $('#rsPick').classList.toggle('hidden', rsMode !== 'pick'); $('#rsMode').classList.remove('hidden'); }
+}
+async function watchRestore() {
+  if (!rsDlg.open) { rsBackup = rsBackup || { name: '', mtime: Date.now(), size: 0 }; $('#rsName').textContent = ''; $('#rsErr').textContent = ''; rsDlg.showModal(); }
+  for (;;) {
+    let s;
+    try { s = await api('GET', '/api/backups/restore-status'); } catch { s = null; } // kurze Aussetzer der Verbindung ignorieren, es läuft ja auf dem Server weiter
+    if (s && s.state === 'running') {
+      const sec = Math.round((Date.now() - s.startedAt) / 1000);
+      showRsProgress(true, t('Wiederherstellung läuft …'), `${s.name} · ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')} – ${t('Das kann bei großen Backups einige Minuten dauern. Du kannst dieses Fenster schließen, es läuft auf dem Server weiter.')}`);
+    } else if (s && s.state === 'done') { showRsProgress(false); rsDlg.close(); toast(s.note); loadBackups(); return; }
+    else if (s && s.state === 'error') { showRsProgress(false); $('#rsErr').textContent = s.error; loadBackups(); return; }
+    else if (s && s.state === 'idle') { showRsProgress(false); return; }
+    if (!rsDlg.open) return; // Fenster geschlossen: im Hintergrund weiterlaufen lassen
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+}
 
 const setBtn = (b, icon, text) => { b.textContent = ''; b.append(fa(icon), ' ' + text); };
 $('#bkCreate').onclick = async () => {

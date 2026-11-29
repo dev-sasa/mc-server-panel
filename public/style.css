@@ -868,3 +868,8 @@ main > section { flex: 0 0 auto; }
 
 .up-box.err { border-color: color-mix(in srgb, var(--danger) 55%, var(--line)); background: color-mix(in srgb, var(--danger) 9%, var(--panel2)); }
 .up-box.err .up-row span { color: var(--danger); font-weight: 500; overflow-wrap: anywhere; }
+
+.rs-progress { display: flex; gap: 14px; align-items: flex-start; padding: 16px; margin: 6px 0 14px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; }
+.rs-progress > i { color: var(--accent); font-size: 1.3rem; margin-top: 2px; }
+.rs-progress b { display: block; margin-bottom: 4px; }
+.rs-progress span { color: var(--muted); font-size: .88rem; overflow-wrap: anywhere; }

@@ -1003,4 +1003,12 @@ window.I18N_EN = { exact: {
   "Die Datei ist zu groß für den Webserver davor (zum Beispiel nginx: client_max_body_size erhöhen).": "The file is too large for the web server in front (for example nginx: increase client_max_body_size).",
   "Upload fehlgeschlagen (Status {0}).": "Upload failed (status {0}).",
   "Verbindung unterbrochen. Bei großen Dateien hinter einem Reverse-Proxy liegt es oft an dessen Größenlimit oder Zeitlimit.": "Connection interrupted. For large files behind a reverse proxy this is often caused by its size or time limit.",
+  "Dieses Archiv hat nicht die Form eines Backups dieses Panels (alles in einem Ordner „{0}“, gefunden: {1}). Es wurde nichts verändert. Entpacke es stattdessen im Server-Ordner und binde ihn unter „Installation → Server-Ordner prüfen“ ein.": "This archive does not have the form of a backup from this panel (everything in one folder “{0}”, found: {1}). Nothing was changed. Extract it into the server folder instead and adopt it under “Install → Check server folder”.",
+  "Das Archiv ist leer oder defekt: {0}": "The archive is empty or damaged: {0}",
+  "Im Hintergrund weiterlaufen lassen": "Keep running in the background",
+  "Wiederherstellung läuft …": "Restore in progress …",
+  "Das kann bei großen Backups einige Minuten dauern. Du kannst dieses Fenster schließen, es läuft auf dem Server weiter.": "This can take several minutes for large backups. You can close this window; it keeps running on the server.",
+  "Es läuft gerade ein Backup oder eine Wiederherstellung – bitte warten.": "A backup or restore is running right now – please wait.",
+  "Es läuft gerade eine Wiederherstellung – bitte warten, bis sie fertig ist.": "A restore is running right now – please wait until it has finished.",
+  "Das Backup ist sehr groß und wird noch gelesen. Bitte später erneut versuchen.": "The backup is very large and is still being read. Please try again later.",
 } };

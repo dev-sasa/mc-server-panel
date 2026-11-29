@@ -130,3 +130,56 @@ test('Backup hochladen: gültiges Archiv ja, falsche Struktur, Symlinks und Frem
     assert.equal((await m.request('POST', '/api/backups/upload', fd)).status, 403);
   } finally { await q.stop(); }
 });
+
+test('Wiederherstellen lehnt ein Archiv mit falscher Struktur ab, ohne den Server anzutasten', async () => {
+  const { execFileSync } = require('node:child_process');
+  const q = await startPanel();
+  try {
+    const b = await q.admin();
+    fs.mkdirSync(path.join(q.serverDir, 'world'), { recursive: true });
+    fs.writeFileSync(path.join(q.serverDir, 'world/level.dat'), 'aktuell');
+    const work = path.join(q.dir, 'falsch');
+    fs.mkdirSync(path.join(work, 'world'), { recursive: true });
+    fs.writeFileSync(path.join(work, 'world/level.dat'), 'fremd');
+    fs.mkdirSync(q.backupDir, { recursive: true });
+    execFileSync('tar', ['-czf', path.join(q.backupDir, 'von-hand.tar.gz'), '-C', work, 'world']); // ohne Ordner „server“, wie bei anderen Panels
+    const r = await b.post('/api/backups/von-hand.tar.gz/restore', {});
+    assert.equal(r.status, 422, r.text);
+    assert.match(r.json.error, /nicht die Form/);
+    assert.equal(fs.readFileSync(path.join(q.serverDir, 'world/level.dat'), 'utf8'), 'aktuell');
+    assert.ok(!fs.existsSync(q.serverDir + '.before-restore'));
+  } finally { await q.stop(); }
+});
+
+test('Wiederherstellen im Hintergrund: Start, Status abfragen, Ergebnis; Server startet währenddessen nicht', { timeout: 30000 }, async () => {
+  const q = await startPanel();
+  try {
+    const b = await q.admin();
+    fs.mkdirSync(path.join(q.serverDir, 'world'), { recursive: true });
+    fs.writeFileSync(path.join(q.serverDir, 'world/level.dat'), 'stand-1');
+    const made = await b.post('/api/backups');
+    assert.equal(made.status, 200, made.text);
+    fs.writeFileSync(path.join(q.serverDir, 'world/level.dat'), 'stand-2');
+    assert.equal((await b.get('/api/backups/restore-status')).json.state, 'idle');
+    const r = await b.post(`/api/backups/${encodeURIComponent(made.json.name)}/restore`, { async: true });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.started, true);
+    let s;
+    const t0 = Date.now();
+    do { s = (await b.get('/api/backups/restore-status')).json; if (s.state === 'running') await new Promise((x) => setTimeout(x, 100)); } while (s.state === 'running' && Date.now() - t0 < 20000);
+    assert.equal(s.state, 'done', JSON.stringify(s));
+    assert.match(s.note, /Wiederhergestellt/);
+    assert.equal(fs.readFileSync(path.join(q.serverDir, 'world/level.dat'), 'utf8'), 'stand-1');
+    // Rechte
+    await b.post('/api/users', { username: 'm8', password: 'passwort123', role: 'moderator' });
+    const m = await q.client().login('m8', 'passwort123');
+    assert.equal((await m.get('/api/backups/restore-status')).status, 403);
+    // Fehler im Hintergrund wird gemeldet
+    fs.writeFileSync(path.join(q.backupDir, 'kaputt.tar.gz'), 'kein archiv');
+    assert.equal((await b.post('/api/backups/kaputt.tar.gz/restore', { async: true })).status, 200);
+    let e; const t1 = Date.now();
+    do { e = (await b.get('/api/backups/restore-status')).json; if (e.state === 'running') await new Promise((x) => setTimeout(x, 100)); } while (e.state === 'running' && Date.now() - t1 < 10000);
+    assert.equal(e.state, 'error');
+    assert.ok(fs.existsSync(path.join(q.serverDir, 'world/level.dat')), 'der Server-Ordner bleibt erhalten');
+  } finally { await q.stop(); }
+});

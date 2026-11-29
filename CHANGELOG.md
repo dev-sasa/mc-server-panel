@@ -7,6 +7,8 @@ All notable changes to this project are listed here. The format is based on [Kee
 ## [Unreleased]
 
 ### Changed
+- **Large backups:** Restoring now runs in the background on the server. The page shows a progress display with elapsed time and polls the status instead of holding a single long request open, which often dropped for several GB ("Failed to fetch"). You can close the window or reload the page and the status stays visible. The contents list of large archives is also read in the background. Backups and server start are blocked while it runs.
+- Before a full restore the panel now checks that the archive has everything in the `server` folder. Archives from other panels (for example with UUID names) are rejected with a clear message, without touching the running server.
 - Backup uploads are faster after the transfer: the panel checks the archive in one pass instead of three and renames the file instead of copying it. The check also no longer fails on archives with an extremely large number of files.
 - Errors when uploading a backup now stay visible as a red notice until you close it, instead of disappearing after a few seconds. For dropped connections and files that are too large (web server limit) the notice names the likely cause.
 
