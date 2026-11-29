@@ -53,3 +53,21 @@ test('Vanilla-Verhalten: Rückfall auf „tick query“, keine „Unknown comman
   const log = (await a.get('/api/log')).json.lines.join('\n');
   assert.doesNotMatch(log, /Unknown or incomplete|<--\[HERE\]|Average time per tick/);
 });
+
+test('Neuere Versionen („System chat: “ vor Befehlsantworten): TPS per tick query, keine Fehlerzeilen im Log', { timeout: 60000 }, async () => {
+  const { a } = await running({ FAKE_MC_FLAVOR: 'vanilla', FAKE_MC_PREFIX: 'System chat: ' });
+  const s = await until(async () => { const j = (await a.get('/api/status')).json; return j.mspt != null ? j : null; });
+  assert.ok(Math.abs(s.mspt - 12.3) < 0.01);
+  await new Promise((r) => setTimeout(r, 5000));
+  const log = (await a.get('/api/log')).json.lines.join('\n');
+  assert.doesNotMatch(log, /Unknown or incomplete|<--\[HERE\]|Average time per tick|Target tick rate/);
+});
+
+test('Unbekanntes Log-Format: das Panel hört nach wenigen Versuchen auf zu fragen, statt die Konsole zu füllen', { timeout: 90000 }, async () => {
+  const { a } = await running({ FAKE_MC_FLAVOR: 'vanilla', FAKE_MC_PREFIX: 'Ganz anders: ' });
+  await new Promise((r) => setTimeout(r, 26000)); // der erste Abgleich kommt nach etwa 9 Sekunden, danach alle 2
+  const s = (await a.get('/api/status')).json;
+  assert.equal(s.tpsSupported, false);
+  const n = (await a.get('/api/log')).json.lines.filter((l) => /Unknown or incomplete/.test(l)).length;
+  assert.ok(n <= 5, 'zu viele Fehlerzeilen: ' + n);
+});

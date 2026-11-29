@@ -43,6 +43,7 @@ seed('banned-players.json', ['Herobrine'], () => ({ created: new Date().toISOStr
 const online = new Set();
 // FAKE_MC_FLAVOR=vanilla: kein /tps, dafür /tick query (wie Vanilla/Fabric). Standard: Paper-Verhalten (/tps und /mspt).
 const FLAVOR = process.env.FAKE_MC_FLAVOR || 'paper';
+const FB = process.env.FAKE_MC_PREFIX || ''; // „System chat: “ simuliert neuere Versionen, die Befehlsantworten so ins Log schreiben
 const wobble = () => 18.5 + Math.random() * 1.5; // schwankende, aber gesunde Werte
 const bots = ['Dinnerbone', 'Grian']; // joinen/leaven zufällig; Steve, Notch, jeb_, Alex bleiben online
 let timers = [];
@@ -87,13 +88,13 @@ rl.on('line', (line) => {
     case 'stop': return shutdown(0);
     case 'crash': log('Simulierter Absturz!', 'ERROR'); return process.exit(1);
     case 'list': return log(`There are ${online.size} of a max of 20 players online: ${[...online].join(', ')}`);
-    case 'tps': if (FLAVOR !== 'paper') { log('Unknown or incomplete command, see below for error', 'WARN'); return log('tps<--[HERE]', 'WARN'); }
-      return log(`TPS from last 1m, 5m, 15m: ${wobble().toFixed(2)}, 19.98, *20.0`);
-    case 'mspt': if (FLAVOR !== 'paper') { log('Unknown or incomplete command, see below for error', 'WARN'); return log('mspt<--[HERE]', 'WARN'); }
-      return log('Server tick times (avg/min/max) from last 5s, 10s, 1m: ◴ 11.4/8.2/27.1, ◴ 10.9/8.2/27.1, ◴ 11.0/7.9/31.8');
-    case 'tick': if (a[0] !== 'query' || FLAVOR === 'paper') { log('Unknown or incomplete command, see below for error', 'WARN'); return log('tick<--[HERE]', 'WARN'); }
-      log('The game is running normally'); log('Target tick rate: 20.0 per second.');
-      log('Average time per tick: 12.3ms (Target: 50.0ms)'); return log('Percentiles: P50: 11.2ms P95: 19.8ms P99: 25.1ms, based on 100 samples');
+    case 'tps': if (FLAVOR !== 'paper') { log(FB + 'Unknown or incomplete command, see below for error', 'WARN'); return log(FB + 'tps<--[HERE]', 'WARN'); }
+      return log(FB + `TPS from last 1m, 5m, 15m: ${wobble().toFixed(2)}, 19.98, *20.0`);
+    case 'mspt': if (FLAVOR !== 'paper') { log(FB + 'Unknown or incomplete command, see below for error', 'WARN'); return log(FB + 'mspt<--[HERE]', 'WARN'); }
+      return log(FB + 'Server tick times (avg/min/max) from last 5s, 10s, 1m: ◴ 11.4/8.2/27.1, ◴ 10.9/8.2/27.1, ◴ 11.0/7.9/31.8');
+    case 'tick': if (a[0] !== 'query' || FLAVOR === 'paper') { log(FB + 'Unknown or incomplete command, see below for error', 'WARN'); return log(FB + 'tick<--[HERE]', 'WARN'); }
+      log(FB + 'The game is running normally'); log(FB + 'Target tick rate: 20.0 per second.');
+      log(FB + 'Average time per tick: 12.3ms (Target: 50.0ms)'); return log(FB + 'Percentiles: P50: 11.2ms P95: 19.8ms P99: 25.1ms, based on 100 samples');
     case 'dev-silent-join': online.add(name); return; // simuliert einen Spieler, dessen Join-Zeile nicht erkannt wurde
     case 'say': return log(`[Server] ${a.join(' ')}`);
     case 'save-all': return log('Saved the game');
