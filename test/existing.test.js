@@ -170,3 +170,11 @@ test('Server hochladen: .tar.gz und .zip, mit und ohne Wurzelordner, Symlinks un
     assert.ok(!fs.readdirSync(q.dir).some((n) => n.startsWith('.import-') && fs.statSync(path.join(q.dir, n)).isDirectory() && n !== '.import-tmp'), 'keine Reste');
   } finally { await q.stop(); }
 });
+
+test('server.properties speichern (Port ändern) funktioniert und wird wieder gelesen', async () => {
+  w('server.properties', 'server-port=25848\nmotd=a\n');
+  const r = await a.request('PUT', '/api/properties', { props: { 'server-port': '25565' } });
+  assert.equal(r.status, 200, r.text);
+  const g = await a.get('/api/properties');
+  assert.equal(g.json.props['server-port'], '25565');
+});

@@ -3,6 +3,7 @@
 const fsp = require('fs/promises');
 const path = require('path');
 const { app } = require('../lib/app');
+const { resetPropsCache } = require('../lib/minecraft');
 const { BOT_RE, EVENTS, sendTest, validUrl } = require('../lib/notify');
 const { S, audit, config, ctxOf, dc, envDiscord, httpError, parseProps, saveConfig, wrap } = require('../lib/core');
 
@@ -102,7 +103,7 @@ app.put('/api/properties', wrap(async (req, res) => {
     if (!seen.has(k) && /^[\w.\-]+$/.test(k)) result.push(`${k}=${clean(v)}`);
   }
   await fsp.writeFile(PROPS(), result.join('\n').replace(/\n*$/, '\n'));
-  propsCacheT = 0;
+  resetPropsCache();
   const changed = Object.keys(incoming).filter((k) => String(beforeProps[k] ?? '') !== clean(incoming[k]))
     .map((k) => `${k}: ${beforeProps[k] ?? '–'} → ${clean(incoming[k])}`);
   audit(ctxOf(req), 'props_save', changed.join(', ') || 'keine Änderung');
