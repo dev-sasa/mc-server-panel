@@ -865,3 +865,6 @@ main > section { flex: 0 0 auto; }
 .ib-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 34px 26px; text-align: center; }
 .ib-empty-ic { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-size: 1.4rem; margin-bottom: 4px; }
 .ib-empty span:not(.ib-empty-ic) { color: var(--muted); font-size: .86rem; }
+
+.up-box.err { border-color: color-mix(in srgb, var(--danger) 55%, var(--line)); background: color-mix(in srgb, var(--danger) 9%, var(--panel2)); }
+.up-box.err .up-row span { color: var(--danger); font-weight: 500; overflow-wrap: anywhere; }

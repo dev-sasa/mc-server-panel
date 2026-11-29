@@ -1000,4 +1000,7 @@ window.I18N_EN = { exact: {
   "Das Archiv enthält unsichere Pfade und wird abgelehnt": "The archive contains unsafe paths and is rejected",
   "Das Archiv muss alles in einem Ordner „{0}“ enthalten (so wie die Backups dieses Panels). Packe den Server-Ordner so: tar -czf backup.tar.gz {1}": "The archive must contain everything in one folder “{0}” (like this panel’s backups). Pack the server folder like this: tar -czf backup.tar.gz {1}",
   "Das Archiv enthält Verknüpfungen (Symlinks) und wird aus Sicherheitsgründen abgelehnt": "The archive contains symbolic links and is rejected for security reasons",
+  "Die Datei ist zu groß für den Webserver davor (zum Beispiel nginx: client_max_body_size erhöhen).": "The file is too large for the web server in front (for example nginx: increase client_max_body_size).",
+  "Upload fehlgeschlagen (Status {0}).": "Upload failed (status {0}).",
+  "Verbindung unterbrochen. Bei großen Dateien hinter einem Reverse-Proxy liegt es oft an dessen Größenlimit oder Zeitlimit.": "Connection interrupted. For large files behind a reverse proxy this is often caused by its size or time limit.",
 } };

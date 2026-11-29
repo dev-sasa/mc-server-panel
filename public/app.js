@@ -2313,9 +2313,12 @@ function uploadBackup(file) {
   const box = $('#bkUpBox'), bar = $('#bkUpBar'), label = $('#bkUpLabel');
   const fd = new FormData(); fd.append('file', file);
   const t0 = Date.now();
-  box.classList.remove('hidden'); bar.style.width = '0%'; label.textContent = `${file.name} – ${t('wird gestartet …')}`;
+  box.classList.remove('hidden', 'err'); bar.parentElement.classList.remove('hidden'); bar.style.width = '0%'; label.textContent = `${file.name} – ${t('wird gestartet …')}`;
+  $('#bkUpCancel').textContent = t('Abbrechen');
   const xhr = bkUpXhr = new XMLHttpRequest();
   const done = () => { bkUpXhr = null; box.classList.add('hidden'); };
+  // Fehler bleiben stehen, bis man sie schließt (eine Meldung, die nach Sekunden verschwindet, wird leicht übersehen)
+  const fail = (msg) => { bkUpXhr = null; box.classList.add('err'); bar.parentElement.classList.add('hidden'); label.textContent = '⚠ ' + file.name + ' – ' + t(msg); $('#bkUpCancel').textContent = t('Schließen'); };
   xhr.upload.onprogress = (e) => {
     if (!e.lengthComputable) return;
     const pct = Math.min(100, (e.loaded / e.total) * 100), sec = (Date.now() - t0) / 1000 || 1;
@@ -2323,19 +2326,18 @@ function uploadBackup(file) {
     label.textContent = pct >= 100 ? `${file.name} – ${t('wird geprüft …')}` : `${file.name} – ${pct.toFixed(0)} % (${fmtBytes(e.loaded)} / ${fmtBytes(e.total)}, ${fmtBytes(e.loaded / sec)}/s)`;
   };
   xhr.onload = () => {
-    done();
     let r = {}; try { r = JSON.parse(xhr.responseText); } catch {}
-    if (xhr.status === 401) return showLogin();
-    if (xhr.status >= 200 && xhr.status < 300) { toast(t('Backup hochgeladen:') + ' ' + r.name); loadBackups(); }
-    else toast(r.error || 'Upload fehlgeschlagen (' + xhr.status + ')', 'err');
+    if (xhr.status === 401) { done(); return showLogin(); }
+    if (xhr.status >= 200 && xhr.status < 300) { done(); toast(t('Backup hochgeladen:') + ' ' + r.name); loadBackups(); }
+    else fail(r.error || (xhr.status === 413 ? 'Die Datei ist zu groß für den Webserver davor (zum Beispiel nginx: client_max_body_size erhöhen).' : 'Upload fehlgeschlagen (Status ' + xhr.status + ').'));
   };
-  xhr.onerror = () => { done(); toast('Upload fehlgeschlagen – Verbindung unterbrochen.', 'err'); };
+  xhr.onerror = () => fail('Verbindung unterbrochen. Bei großen Dateien hinter einem Reverse-Proxy liegt es oft an dessen Größenlimit oder Zeitlimit.');
   xhr.onabort = () => { done(); toast('Upload abgebrochen.'); };
   xhr.open('POST', '/api/backups/upload');
   xhr.send(fd);
 }
 $('#bkUpload').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) uploadBackup(f); };
-$('#bkUpCancel').onclick = () => { if (bkUpXhr) bkUpXhr.abort(); };
+$('#bkUpCancel').onclick = () => { if (bkUpXhr) bkUpXhr.abort(); else $('#bkUpBox').classList.add('hidden'); };
 
 // Sprache umschalten (Deutsch / English)
 $$('.lang-seg button').forEach((b) => {
