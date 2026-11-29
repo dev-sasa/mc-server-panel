@@ -1440,6 +1440,7 @@ const AUDIT = {
   props_save: ['fa-solid fa-sliders', 'Spiel-Einstellungen geändert'], config_save: ['fa-solid fa-gear', 'Panel-Einstellungen geändert'],
   discord_config: ['fa-brands fa-discord', 'Discord-Login konfiguriert'], webhook_config: ['fa-solid fa-bell', 'Discord-Benachrichtigungen geändert'], webhook_test: ['fa-solid fa-paper-plane', 'Discord-Testnachricht gesendet'],
   mod_install: ['fa-solid fa-puzzle-piece', 'Mod/Plugin installiert'], mod_remove: ['fa-solid fa-puzzle-piece', 'Mod/Plugin entfernt'],
+  backup_upload: ['fa-solid fa-upload', 'Backup hochgeladen'],
   backup_verify: ['fa-solid fa-shield-halved', 'Backup geprüft'], backup_copy_test: ['fa-solid fa-plug', 'Kopierziel getestet'], backup_copy_failed: ['fa-solid fa-triangle-exclamation', 'Backup-Kopie fehlgeschlagen', true], eula_accept: ['fa-solid fa-file-signature', 'EULA akzeptiert'], install: ['fa-solid fa-cloud-arrow-down', 'Server-Software installiert'],
   backup_create: ['fa-solid fa-box-archive', 'Backup erstellt'], backup_delete: ['fa-solid fa-trash', 'Backup gelöscht'], backup_restore: ['fa-solid fa-clock-rotate-left', 'Backup wiederhergestellt'],
   user_create: ['fa-solid fa-user-plus', 'Benutzer angelegt'], user_delete: ['fa-solid fa-user-minus', 'Benutzer gelöscht'], user_role: ['fa-solid fa-user-shield', 'Rolle geändert'],
@@ -2303,6 +2304,38 @@ window.addEventListener('resize', () => { if (ib.open) placeInbox(); });
 $('#ibRead').onclick = async () => { try { await api('POST', '/api/me/inbox/read', {}); } catch {} ib.items.forEach((n) => { n.read = true; n.fresh = false; }); ib.unread = 0; renderBell(); renderInbox(); };
 $('#ibClear').onclick = async () => { try { await api('DELETE', '/api/me/inbox'); } catch {} ib.items = []; ib.unread = 0; renderBell(); renderInbox(); };
 $('#ibSettings').onclick = () => { closeInbox(); showTab('account'); };
+
+/* ---------- Backup hochladen ---------- */
+let bkUpXhr = null;
+function uploadBackup(file) {
+  if (bkUpXhr) { toast('Es läuft schon ein Upload.', 'err'); return; }
+  if (!/\.(tar\.gz|tgz)$/i.test(file.name)) { toast('Nur Dateien im Format .tar.gz (oder .tgz) sind möglich.', 'err'); return; }
+  const box = $('#bkUpBox'), bar = $('#bkUpBar'), label = $('#bkUpLabel');
+  const fd = new FormData(); fd.append('file', file);
+  const t0 = Date.now();
+  box.classList.remove('hidden'); bar.style.width = '0%'; label.textContent = `${file.name} – ${t('wird gestartet …')}`;
+  const xhr = bkUpXhr = new XMLHttpRequest();
+  const done = () => { bkUpXhr = null; box.classList.add('hidden'); };
+  xhr.upload.onprogress = (e) => {
+    if (!e.lengthComputable) return;
+    const pct = Math.min(100, (e.loaded / e.total) * 100), sec = (Date.now() - t0) / 1000 || 1;
+    bar.style.width = pct.toFixed(1) + '%';
+    label.textContent = pct >= 100 ? `${file.name} – ${t('wird geprüft …')}` : `${file.name} – ${pct.toFixed(0)} % (${fmtBytes(e.loaded)} / ${fmtBytes(e.total)}, ${fmtBytes(e.loaded / sec)}/s)`;
+  };
+  xhr.onload = () => {
+    done();
+    let r = {}; try { r = JSON.parse(xhr.responseText); } catch {}
+    if (xhr.status === 401) return showLogin();
+    if (xhr.status >= 200 && xhr.status < 300) { toast(t('Backup hochgeladen:') + ' ' + r.name); loadBackups(); }
+    else toast(r.error || 'Upload fehlgeschlagen (' + xhr.status + ')', 'err');
+  };
+  xhr.onerror = () => { done(); toast('Upload fehlgeschlagen – Verbindung unterbrochen.', 'err'); };
+  xhr.onabort = () => { done(); toast('Upload abgebrochen.'); };
+  xhr.open('POST', '/api/backups/upload');
+  xhr.send(fd);
+}
+$('#bkUpload').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) uploadBackup(f); };
+$('#bkUpCancel').onclick = () => { if (bkUpXhr) bkUpXhr.abort(); };
 
 // Sprache umschalten (Deutsch / English)
 $$('.lang-seg button').forEach((b) => {

@@ -38,7 +38,7 @@ NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
 [ "$NODE_MAJOR" -ge 18 ] || die "Node.js $NODE_MAJOR ist zu alt, gebraucht wird 18 oder neuer."
 command -v npm >/dev/null || die "npm fehlt (meist ein eigenes Paket: sudo apt install npm)."
 command -v tar >/dev/null || die "tar fehlt."
-command -v java >/dev/null || warn "Java wurde nicht gefunden. Der Minecraft-Server braucht es (Java 21 für Minecraft ab 1.20.5). Das Panel selbst läuft auch ohne."
+command -v java >/dev/null || warn "Java wurde nicht gefunden. Der Minecraft-Server braucht es (Java 25 für Minecraft 26.x, Java 21 für 1.20.5 bis 1.21.x). Das Panel selbst läuft auch ohne."
 command -v unzip >/dev/null || warn "unzip fehlt – ZIP-Dateien lassen sich im Dateimanager dann nicht entpacken (sudo apt install unzip)."
 NODE_BIN="$(command -v node)"
 

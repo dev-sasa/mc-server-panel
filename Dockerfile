@@ -1,8 +1,8 @@
 # MC Server Panel als Container: Panel (Node.js) und Java für den Minecraft-Server in einem Image.
 # Bauen:   docker build -t mc-server-panel .
 # Starten: siehe docker-compose.yml
-# Java 21 passt zu Minecraft ab 1.20.5. Für ältere Versionen: docker build --build-arg JAVA_IMAGE=eclipse-temurin:17-jre .
-ARG JAVA_IMAGE=eclipse-temurin:21-jre
+# Java 25 läuft Minecraft 26.x und auch die 1.21.x-Versionen. Für ältere Versionen: docker build --build-arg JAVA_IMAGE=eclipse-temurin:17-jre .
+ARG JAVA_IMAGE=eclipse-temurin:25-jre
 FROM ${JAVA_IMAGE} AS java
 
 FROM node:22-bookworm-slim

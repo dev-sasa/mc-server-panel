@@ -87,3 +87,46 @@ test('Backup wird geprüft, Speicherinfo und Kopierziel (Ordner) funktionieren',
     assert.equal((await b.post('/api/backups/nicht-da.tar.gz/verify')).status, 404);
   } finally { await q.stop(); }
 });
+
+test('Backup hochladen: gültiges Archiv ja, falsche Struktur, Symlinks und Fremddateien nein', async () => {
+  const { execFileSync } = require('node:child_process');
+  const q = await startPanel();
+  try {
+    const b = await q.admin();
+    const work = path.join(q.dir, 'upl');
+    fs.mkdirSync(path.join(work, 'server/world'), { recursive: true });
+    fs.writeFileSync(path.join(work, 'server/world/level.dat'), 'welt');
+    execFileSync('tar', ['-czf', path.join(work, 'gut.tar.gz'), '-C', work, 'server']);
+    fs.mkdirSync(path.join(work, 'anders'), { recursive: true });
+    fs.writeFileSync(path.join(work, 'anders/x.txt'), 'x');
+    execFileSync('tar', ['-czf', path.join(work, 'falsch.tar.gz'), '-C', work, 'anders']);
+    fs.symlinkSync('/etc', path.join(work, 'server/link'));
+    execFileSync('tar', ['-czf', path.join(work, 'link.tar.gz'), '-C', work, 'server']);
+    fs.writeFileSync(path.join(work, 'kaputt.tar.gz'), 'das ist kein archiv');
+    const send = async (file, name) => {
+      const fd = new FormData();
+      fd.append('file', new Blob([fs.readFileSync(path.join(work, file))]), name || file);
+      return b.request('POST', '/api/backups/upload', fd);
+    };
+    const ok = await send('gut.tar.gz');
+    assert.equal(ok.status, 200, ok.text);
+    assert.match(ok.json.name, /^upload-gut\.tar\.gz$/);
+    assert.ok(fs.existsSync(path.join(q.backupDir, ok.json.name)));
+    const again = await send('gut.tar.gz');
+    assert.equal(again.status, 200);
+    assert.notEqual(again.json.name, ok.json.name);
+    assert.equal((await send('falsch.tar.gz')).status, 422);
+    assert.equal((await send('link.tar.gz')).status, 422);
+    assert.equal((await send('kaputt.tar.gz')).status, 422);
+    assert.equal((await send('gut.tar.gz', 'gut.zip')).status, 400);
+    assert.equal((await send('gut.tar.gz', '../../boese.tar.gz')).status, 200);
+    assert.ok(!fs.existsSync(path.join(q.dir, 'boese.tar.gz')));
+    fs.rmSync(path.join(q.serverDir, 'world'), { recursive: true, force: true });
+    assert.equal((await b.post(`/api/backups/${encodeURIComponent(ok.json.name)}/restore`, {})).status, 200);
+    assert.equal(fs.readFileSync(path.join(q.serverDir, 'world/level.dat'), 'utf8'), 'welt');
+    await b.post('/api/users', { username: 'm7', password: 'passwort123', role: 'moderator' });
+    const m = await q.client().login('m7', 'passwort123');
+    const fd = new FormData(); fd.append('file', new Blob(['x']), 'x.tar.gz');
+    assert.equal((await m.request('POST', '/api/backups/upload', fd)).status, 403);
+  } finally { await q.stop(); }
+});

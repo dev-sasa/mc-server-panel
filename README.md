@@ -97,7 +97,7 @@ npm start
 
 On first start, the panel creates the user `admin` with a **random password** and prints it once in the console. Then open `http://SERVER-IP:8080` in your browser, choose a server software under **Install**, accept the EULA and click Start in the **Console**.
 
-Requirements: Node.js ≥ 18, Java 21 (for Minecraft 1.20.5 and later, otherwise 17) and `tar`. Optional: `unzip` (extract ZIP files), `rsync` and `ssh` (copy backups to another machine).
+Requirements: Node.js ≥ 18, Java 25 (for Minecraft 26.x; Java 21 for 1.20.5–1.21.x, 17 for older versions) and `tar`. Optional: `unzip` (extract ZIP files), `rsync` and `ssh` (copy backups to another machine).
 
 ## Usage and pages
 

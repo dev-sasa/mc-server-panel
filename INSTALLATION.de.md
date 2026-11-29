@@ -31,6 +31,8 @@ sudo apt update
 sudo apt install -y openjdk-21-jre-headless rsync unzip curl
 ```
 
+> **Welches Java?** Minecraft 26.x braucht **Java 25**, 1.20.5 bis 1.21.x braucht Java 21. Ist das Java zu alt, bricht der Server mit „UnsupportedClassVersionError … class file version 69“ ab. Java 25 fehlt in den Standard-Paketquellen oft; installiere es von [Adoptium (Temurin)](https://adoptium.net/installation/linux/) mit `temurin-25-jre`. Prüfen mit `java -version`; bei mehreren Versionen wählst du mit `sudo update-alternatives --config java` oder trägst den vollen Pfad unter *Panel → Server → Java-Pfad* ein.
+
 **Node.js:** Prüfe zuerst, was schon da ist.
 
 ```bash
@@ -73,7 +75,7 @@ docker compose up -d --build
 docker compose logs panel      # beim ersten Start steht hier das Passwort für "admin"
 ```
 
-Das Image enthält Node.js und Java 21 (für ältere Minecraft-Versionen: `docker build --build-arg JAVA_IMAGE=eclipse-temurin:17-jre .`). Welten, Backups und Einstellungen liegen im Volume `/data`; als Ordner statt Volume einbinden geht mit `./data:/data` (vorher `sudo chown 1000:1000 data`). Veröffentlicht werden Port 8080 (Panel) und 25565 (Minecraft); mit Reverse-Proxy besser `127.0.0.1:8080:8080`. Der Minecraft-Server läuft im Container, das Panel startet ihn also nicht „auf dem Host“.
+Das Image enthält Node.js und Java 25, das Minecraft 26.x und auch 1.21.x startet (für ältere Minecraft-Versionen: `docker build --build-arg JAVA_IMAGE=eclipse-temurin:17-jre .`). Welten, Backups und Einstellungen liegen im Volume `/data`; als Ordner statt Volume einbinden geht mit `./data:/data` (vorher `sudo chown 1000:1000 data`). Veröffentlicht werden Port 8080 (Panel) und 25565 (Minecraft); mit Reverse-Proxy besser `127.0.0.1:8080:8080`. Der Minecraft-Server läuft im Container, das Panel startet ihn also nicht „auf dem Host“.
 
 > **Hinweis:** Das Installationsskript und das Docker-Image wurden mit Skriptprüfung und Compose-Syntaxprüfung getestet, aber nicht auf jedem System ausprobiert. Wenn etwas nicht klappt, sag Bescheid oder gehe die manuellen Schritte unten durch.
 

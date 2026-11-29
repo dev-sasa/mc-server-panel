@@ -247,7 +247,14 @@
               <p class="muted">Sicherungen des Server-Ordners. Automatische Backups stellst du unter „Panel“ ein.</p>
             </div>
           </div>
+          <div class="row wrap" style="gap:8px">
+          <label class="btn" data-perm="backups.manage" style="margin:0;cursor:pointer"><i class="fa-solid fa-upload" aria-hidden="true"></i> Backup hochladen<input type="file" id="bkUpload" accept=".gz,.tgz,.tar.gz,application/gzip" hidden></label>
           <button class="btn primary" id="bkCreate" data-perm="backups.create"><i class="fa-solid fa-plus" aria-hidden="true"></i> Backup jetzt erstellen</button>
+          </div>
+        </div>
+        <div class="up-box hidden" id="bkUpBox" role="status">
+          <div class="up-row"><span id="bkUpLabel"></span><button class="btn small" id="bkUpCancel">Abbrechen</button></div>
+          <div class="bar"><span id="bkUpBar"></span></div>
         </div>
         <div class="card bk-info" id="bkInfo"></div>
         <div class="card"><table class="table" id="bkTable"></table></div>

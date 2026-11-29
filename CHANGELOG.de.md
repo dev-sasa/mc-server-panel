@@ -6,6 +6,14 @@ Alle wichtigen Änderungen an diesem Projekt stehen hier. Das Format orientiert 
 
 ## [Unveröffentlicht]
 
+## [1.0.4] – 2026-11-29
+
+### Hinzugefügt
+- **Backups hochladen:** Auf der Backup-Seite gibt es den Knopf „Backup hochladen“ (`.tar.gz`/`.tgz`, mit Fortschritt). Das Archiv wird geprüft (gültig, alles im Ordner `server`, keine unsicheren Pfade oder Symlinks) und erscheint als `upload-…` in der Liste; es lässt sich wie jedes Backup wiederherstellen. Nur mit dem Recht „Backups herunterladen, löschen und wiederherstellen“.
+
+### Geändert
+- Das Docker-Image enthält jetzt Java 25 (statt 21), weil Minecraft 26.x es verlangt. Für ältere Versionen lässt sich per Build-Argument ein anderes Java wählen. Die Anleitung nennt, welche Minecraft-Version welches Java braucht.
+
 ## [1.0.3] – 2026-11-24
 
 ### Hinzugefügt
@@ -81,6 +89,7 @@ Erste veröffentlichte Version.
 - Dev-Modus mit simuliertem Minecraft-Server (`npm run dev`).
 - Anleitung für die Installation auf einem Linux-Server (`INSTALLATION.de.md`).
 
+[1.0.4]: https://github.com/dev-sasa/mc-server-panel/releases/tag/v1.0.4
 [1.0.3]: https://github.com/dev-sasa/mc-server-panel/releases/tag/v1.0.3
 [1.0.2]: https://github.com/dev-sasa/mc-server-panel/releases/tag/v1.0.2
 [1.0.1]: https://github.com/dev-sasa/mc-server-panel/releases/tag/v1.0.1

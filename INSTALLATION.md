@@ -31,6 +31,8 @@ sudo apt update
 sudo apt install -y openjdk-21-jre-headless rsync unzip curl
 ```
 
+> **Which Java?** Minecraft 26.x needs **Java 25**, 1.20.5–1.21.x needs Java 21. A Java that is too old stops the server with "UnsupportedClassVersionError … class file version 69". Java 25 is often missing from the default package sources; install it from [Adoptium (Temurin)](https://adoptium.net/installation/linux/) with `temurin-25-jre`. Check with `java -version`; with several versions installed, choose one using `sudo update-alternatives --config java` or the full path under *Panel → Server → Java path*.
+
 **Node.js:** First check what is already there.
 
 ```bash
@@ -73,7 +75,7 @@ docker compose up -d --build
 docker compose logs panel      # on first start, the password for "admin" appears here
 ```
 
-The image contains Node.js and Java 21 (for older Minecraft versions: `docker build --build-arg JAVA_IMAGE=eclipse-temurin:17-jre .`). Worlds, backups and settings live in the `/data` volume; to mount a folder instead of a volume, use `./data:/data` (run `sudo chown 1000:1000 data` first). Ports 8080 (panel) and 25565 (Minecraft) are published; with a reverse proxy, prefer `127.0.0.1:8080:8080`. The Minecraft server runs inside the container, so the panel does not start it "on the host".
+The image contains Node.js and Java 25, which runs Minecraft 26.x as well as 1.21.x (for older Minecraft versions: `docker build --build-arg JAVA_IMAGE=eclipse-temurin:17-jre .`). Worlds, backups and settings live in the `/data` volume; to mount a folder instead of a volume, use `./data:/data` (run `sudo chown 1000:1000 data` first). Ports 8080 (panel) and 25565 (Minecraft) are published; with a reverse proxy, prefer `127.0.0.1:8080:8080`. The Minecraft server runs inside the container, so the panel does not start it "on the host".
 
 > **Note:** The installation script and the Docker image were tested with script checking and Compose syntax checking, but not tried out on every system. If something does not work, let us know or go through the manual steps below.
 
