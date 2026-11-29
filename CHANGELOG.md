@@ -7,6 +7,7 @@ All notable changes to this project are listed here. The format is based on [Kee
 ## [Unreleased]
 
 ### Changed
+- Backup uploads are faster after the transfer: the panel checks the archive in one pass instead of three and renames the file instead of copying it. The check also no longer fails on archives with an extremely large number of files.
 - Errors when uploading a backup now stay visible as a red notice until you close it, instead of disappearing after a few seconds. For dropped connections and files that are too large (web server limit) the notice names the likely cause.
 
 ## [1.0.4] – 2026-11-29

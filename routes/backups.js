@@ -2,7 +2,6 @@
 // Backups
 const { spawn } = require('child_process');
 const multer = require('multer');
-const os = require('os');
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
@@ -10,10 +9,13 @@ const { app } = require('../lib/app');
 const { S, audit, config, ctxOf, httpError, run, sleep, wrap } = require('../lib/core');
 const { pushLog, sendCommand } = require('../lib/minecraft');
 const { notify } = require('../lib/notify');
-const { assertSpace, copyToTarget, diskInfo, testTarget, verifyArchive } = require('../lib/backupUtil');
+const { assertSpace, copyToTarget, diskInfo, inspectArchive, testTarget, verifyArchive } = require('../lib/backupUtil');
 
 const fmtBytes = (n) => (n >= 1024 ** 3 ? (n / 1024 ** 3).toFixed(1) + ' GB' : n >= 1024 ** 2 ? Math.round(n / 1024 ** 2) + ' MB' : Math.round(n / 1024) + ' KB');
-const upload = multer({ dest: path.join(os.tmpdir(), 'mcpanel-backup-uploads'), limits: { fileSize: 16 * 1024 ** 3, files: 1 } });
+// Die Datei wird gleich im Backup-Ordner zwischengespeichert, dann genügt am Ende ein Umbenennen statt Kopieren (bei GB-großen Dateien ein großer Unterschied)
+const upload = multer({ dest: path.join(config.backupDir, '.upload-tmp'), limits: { fileSize: 16 * 1024 ** 3, files: 1 } });
+// Liegengebliebene Zwischendateien abgebrochener Uploads (älter als ein Tag) aufräumen
+try { const d = path.join(config.backupDir, '.upload-tmp'); for (const n of fs.readdirSync(d)) { const f = path.join(d, n); if (Date.now() - fs.statSync(f).mtimeMs > 86400000) fs.rmSync(f, { force: true }); } } catch {}
 const copyState = { last: null }; // Ergebnis der letzten Kopie an den zweiten Ort
 
 /* ---- Backups ---- */
@@ -81,7 +83,6 @@ app.get('/api/backups', wrap(async (req, res) => {
   res.json({ items, busy: S.backupBusy, disk: disk && { ...disk, used: items.reduce((a, b) => a + b.size, 0) }, copy: { target: config.backupCopy || '', last: copyState.last } });
 }));
 // Ein Backup hochladen (zum Beispiel von einem anderen Server oder aus der Kopie an einem zweiten Ort)
-const unsafeEntry = (n) => n.startsWith('/') || n.split('/').includes('..') || /\0/.test(n);
 app.post('/api/backups/upload', upload.single('file'), wrap(async (req, res) => {
   const f = req.file;
   if (!f) throw httpError(400, 'Keine Datei empfangen');
@@ -92,17 +93,11 @@ app.post('/api/backups/upload', upload.single('file'), wrap(async (req, res) => 
     await fsp.mkdir(config.backupDir, { recursive: true });
     const disk = await diskInfo(config.backupDir).catch(() => null);
     if (disk && disk.free < f.size * 1.05) throw httpError(507, `Zu wenig Speicherplatz: frei ${fmtBytes(disk.free)}, die Datei ist ${fmtBytes(f.size)} groß.`);
-    try { await verifyArchive(f.path); } catch (e) { throw httpError(422, 'Das ist kein gültiges Backup-Archiv. ' + e.message); }
-    // Inhalt prüfen: alles muss im Ordner des Servers liegen, keine Pfade nach draußen, keine Verknüpfungen
-    const baseName = path.basename(path.resolve(config.serverDir));
-    const list = (await run('tar', ['-tzf', f.path])).split('\n').filter(Boolean);
-    if (!list.length) throw httpError(422, 'Das Archiv ist leer');
-    if (list.some(unsafeEntry)) throw httpError(422, 'Das Archiv enthält unsichere Pfade und wird abgelehnt');
-    if (list.some((n) => n.replace(/^\.\//, '').split('/')[0] !== baseName)) throw httpError(422, `Das Archiv muss alles in einem Ordner „${baseName}“ enthalten (so wie die Backups dieses Panels). Packe den Server-Ordner so: tar -czf backup.tar.gz ${baseName}`);
-    if ((await run('tar', ['-tvzf', f.path])).split('\n').some((l) => /^[lh]/.test(l))) throw httpError(422, 'Das Archiv enthält Verknüpfungen (Symlinks) und wird aus Sicherheitsgründen abgelehnt');
+    // Ein Durchgang prüft alles: gültig, richtiger Ordner, keine unsicheren Pfade, keine Symlinks
+    await inspectArchive(f.path, path.basename(path.resolve(config.serverDir)));
     if (!name.startsWith('upload-')) name = 'upload-' + name; // „upload-“ wird nie automatisch aufgeräumt
     if (fs.existsSync(path.join(config.backupDir, name))) name = name.replace(/\.tar\.gz$/, '') + '-' + Date.now() + '.tar.gz';
-    await fsp.copyFile(f.path, path.join(config.backupDir, name));
+    await fsp.rename(f.path, path.join(config.backupDir, name)).catch(async () => { await fsp.copyFile(f.path, path.join(config.backupDir, name)); }); // Umbenennen, notfalls Kopieren
     audit(ctxOf(req), 'backup_upload', `${name} (${fmtBytes(f.size)})`);
     res.json({ ok: true, name });
   } finally { await fsp.unlink(f.path).catch(() => {}); }

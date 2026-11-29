@@ -7,6 +7,7 @@ Alle wichtigen Änderungen an diesem Projekt stehen hier. Das Format orientiert 
 ## [Unveröffentlicht]
 
 ### Geändert
+- Der Upload von Backups ist nach dem Hochladen schneller: Das Panel prüft das Archiv in einem Durchgang statt in drei und benennt die Datei um, statt sie zu kopieren. Außerdem scheitert die Prüfung nicht mehr bei Archiven mit extrem vielen Dateien.
 - Fehler beim Hochladen eines Backups bleiben jetzt als roter Hinweis stehen, bis du sie schließt, statt nach wenigen Sekunden zu verschwinden. Bei Verbindungsabbrüchen und zu großen Dateien (Webserver-Limit) steht ein Hinweis zur Ursache.
 
 ## [1.0.4] – 2026-11-29
