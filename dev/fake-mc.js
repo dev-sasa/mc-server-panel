@@ -93,8 +93,8 @@ rl.on('line', (line) => {
     case 'mspt': if (FLAVOR !== 'paper') { log(FB + 'Unknown or incomplete command, see below for error', 'WARN'); return log(FB + 'mspt<--[HERE]', 'WARN'); }
       return log(FB + 'Server tick times (avg/min/max) from last 5s, 10s, 1m: ◴ 11.4/8.2/27.1, ◴ 10.9/8.2/27.1, ◴ 11.0/7.9/31.8');
     case 'tick': if (a[0] !== 'query' || FLAVOR === 'paper') { log(FB + 'Unknown or incomplete command, see below for error', 'WARN'); return log(FB + 'tick<--[HERE]', 'WARN'); }
-      log(FB + 'The game is running normally'); log(FB + 'Target tick rate: 20.0 per second.');
-      log(FB + 'Average time per tick: 12.3ms (Target: 50.0ms)'); return log(FB + 'Percentiles: P50: 11.2ms P95: 19.8ms P99: 25.1ms, based on 100 samples');
+      // wie ein echter Server: eine mehrzeilige Nachricht – nur die erste Zeile trägt den Zeitstempel, die übrigen stehen ohne
+      return log(FB + 'The game is running normally\nTarget tick rate: 20.0 per second.\nAverage time per tick: 12.3ms (Target: 50.0ms)\nPercentiles: P50: 11.2ms P95: 19.8ms P99: 25.1ms, based on 100 samples');
     case 'dev-silent-join': online.add(name); return; // simuliert einen Spieler, dessen Join-Zeile nicht erkannt wurde
     case 'say': return log(`[Server] ${a.join(' ')}`);
     case 'save-all': return log('Saved the game');

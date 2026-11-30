@@ -7,6 +7,7 @@ const { app } = require('../lib/app');
 const { DATA, audit, config, ctxOf, httpError, saveConfig, wrap } = require('../lib/core');
 const { pushLog } = require('../lib/minecraft');
 const mr = require('../lib/modrinth');
+const { execFile } = require('child_process');
 
 const MANIFEST = path.join(DATA, 'mods.json'); // Welche Datei woher stammt (Projekt, Version, Abhängigkeit)
 let busy = false;
@@ -53,6 +54,63 @@ app.get('/api/mods/project/:id/versions', wrap(async (req, res) => {
   res.json({ versions: list.slice(0, 30).map((v) => ({ id: v.id, number: v.version_number, name: v.name, type: v.version_type, date: v.date_published, game: (v.game_versions || []).slice(-3), file: mr.primaryFile(v).filename, size: mr.primaryFile(v).size })) });
 }));
 
+// ---- Dateien erkennen, die nicht über das Panel installiert wurden (selbst hochgeladen, aus einem übernommenen Server) ----
+const hashCache = new Map(); // Datei:Größe:Zeit -> SHA-512
+const triedAt = new Map(); // Prüfsumme -> wann zuletzt bei Modrinth gefragt (nicht bei jedem Aufruf neu fragen)
+const metaCache = new Map();
+const unzipText = (file, entry) => new Promise((resolve) => execFile('unzip', ['-p', file, entry], { maxBuffer: 1024 * 1024, timeout: 10000 }, (e, out) => resolve(e ? '' : String(out))));
+// Kennung und Name aus der Datei selbst (Fabric, Quilt, Forge/NeoForge, Paper/Spigot)
+async function localMeta(file, key) {
+  if (metaCache.has(key)) return metaCache.get(key);
+  let id = '', name = '', s;
+  if ((s = await unzipText(file, 'fabric.mod.json'))) { try { const j = JSON.parse(s); id = j.id || ''; name = j.name || ''; } catch {} }
+  if (!id && (s = await unzipText(file, 'quilt.mod.json'))) { try { const j = JSON.parse(s); id = (j.quilt_loader && j.quilt_loader.id) || ''; name = (j.quilt_loader && j.quilt_loader.metadata && j.quilt_loader.metadata.name) || ''; } catch {} }
+  for (const e of ['META-INF/neoforge.mods.toml', 'META-INF/mods.toml']) {
+    if (id) break;
+    if ((s = await unzipText(file, e))) { id = (/modId\s*=\s*["']([^"']+)["']/.exec(s) || [])[1] || ''; name = (/displayName\s*=\s*["']([^"']+)["']/.exec(s) || [])[1] || ''; }
+  }
+  for (const e of ['paper-plugin.yml', 'plugin.yml']) {
+    if (id) break;
+    if ((s = await unzipText(file, e))) { id = (/^name:\s*["']?([^"'\r\n]+)/m.exec(s) || [])[1] || ''; name = id; }
+  }
+  const r = { id: id.trim(), name: name.trim() };
+  if (metaCache.size > 2000) metaCache.clear();
+  metaCache.set(key, r);
+  return r;
+}
+async function adoptUnmanaged(c) {
+  const manifest = readManifest();
+  const known = new Set(Object.values(manifest).filter((m) => m.dir === c.sw.dir).map((m) => m.file));
+  const names = (await fsp.readdir(c.dir).catch(() => [])).filter((n) => /\.jar$/i.test(n) && !known.has(n));
+  if (!names.length) return manifest;
+  const hashes = {};
+  for (const n of names) {
+    const st = await fsp.stat(path.join(c.dir, n)).catch(() => null);
+    if (!st || !st.isFile()) continue;
+    const key = `${c.sw.dir}/${n}:${st.size}:${st.mtimeMs}`;
+    let h = hashCache.get(key);
+    if (!h) { h = await mr.sha512File(path.join(c.dir, n)).catch(() => ''); if (hashCache.size > 2000) hashCache.clear(); hashCache.set(key, h); }
+    if (h) hashes[h] = { name: n, mtime: st.mtimeMs };
+  }
+  const ask = Object.keys(hashes).filter((h) => !(Date.now() - (triedAt.get(h) || 0) < 10 * 60000));
+  if (!ask.length) return manifest;
+  let found;
+  try { found = await mr.identify(ask); } catch { return manifest; } // Modrinth nicht erreichbar: später erneut versuchen
+  ask.forEach((h) => triedAt.set(h, Date.now()));
+  let proj = {};
+  try { for (const p of await mr.projectsByIds([...new Set(Object.values(found).map((v) => v.project_id))])) proj[p.id] = p; } catch {}
+  let changed = false;
+  for (const [h, v] of Object.entries(found)) {
+    const f = hashes[h];
+    if (!f || !v.project_id || manifest[v.project_id]) continue;
+    const p = proj[v.project_id] || {};
+    manifest[v.project_id] = { projectId: v.project_id, slug: p.slug || '', title: p.title || v.name || f.name, versionId: v.id, versionNumber: v.version_number, file: f.name, dir: c.sw.dir, dependency: false, sha512: h, installedAt: Math.round(f.mtime), adopted: true };
+    changed = true;
+  }
+  if (changed) writeManifest(manifest);
+  return manifest;
+}
+
 async function installOne(c, manifest, projectId, versionId, isDep, done, depth = 0) {
   if (done.has(projectId)) return;
   done.add(projectId);
@@ -93,7 +151,7 @@ app.post('/api/mods/install', wrap(async (req, res) => {
   const versionId = req.body.versionId ? mr.checkId(req.body.versionId) : undefined;
   busy = true;
   try {
-    const manifest = readManifest();
+    const manifest = await adoptUnmanaged(c); // eigene Dateien erkennen, damit sie ersetzt statt abgelehnt werden
     const done = new Set(); done.installed = [];
     try { await installOne(c, manifest, projectId, versionId, false, done); }
     finally { writeManifest(manifest); } // auch bei Teilerfolg festhalten, was schon liegt
@@ -105,7 +163,7 @@ app.post('/api/mods/install', wrap(async (req, res) => {
 
 app.get('/api/mods/installed', wrap(async (req, res) => {
   const c = need();
-  const manifest = readManifest();
+  const manifest = await adoptUnmanaged(c);
   const byFile = Object.fromEntries(Object.values(manifest).filter((m) => m.dir === c.sw.dir).map((m) => [m.file, m]));
   const names = await fsp.readdir(c.dir).catch(() => []);
   const items = [];
@@ -113,7 +171,8 @@ app.get('/api/mods/installed', wrap(async (req, res) => {
     const st = await fsp.stat(path.join(c.dir, n)).catch(() => null);
     if (!st || !st.isFile()) continue;
     const m = byFile[n];
-    items.push({ file: n, size: st.size, mtime: st.mtimeMs, projectId: m ? m.projectId : null, title: m ? m.title : '', version: m ? m.versionNumber : '', dependency: !!(m && m.dependency) });
+    const meta = m ? { id: '', name: '' } : await localMeta(path.join(c.dir, n), `${c.sw.dir}/${n}:${st.size}:${st.mtimeMs}`);
+    items.push({ file: n, size: st.size, mtime: st.mtimeMs, projectId: m ? m.projectId : null, slug: m ? m.slug : '', modId: meta.id, title: m ? m.title : meta.name, version: m ? m.versionNumber : '', dependency: !!(m && m.dependency) });
   }
   items.sort((a, b) => (a.title || a.file).localeCompare(b.title || b.file));
   res.json({ dir: c.sw.dir, items });

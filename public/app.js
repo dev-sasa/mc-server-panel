@@ -1785,10 +1785,12 @@ async function searchMods(reset) {
   try {
     const [r, inst] = await Promise.all([api('GET', `/api/mods/search?q=${encodeURIComponent(modQuery)}&offset=${modOffset}&env=${$('#modEnv').value}`), api('GET', '/api/mods/installed').catch(() => ({ items: [] }))]);
     const have = new Set(inst.items.filter((i) => i.projectId).map((i) => i.projectId));
+    const haveSlug = new Set(inst.items.flatMap((i) => [i.slug, i.modId]).filter(Boolean).map((s) => s.toLowerCase())); // auch Dateien, die Modrinth nicht kennt: Kennung aus der Datei
+    const isHave = (h) => have.has(h.id) || haveSlug.has(String(h.slug || '').toLowerCase());
     const box = $('#modResults');
     if (reset && !r.hits.length) box.append(el('div', { className: 'bk-empty' }, fa('fa-regular fa-face-frown'), 'Nichts gefunden.'));
     r.hits.forEach((h) => {
-      const install = el('button', { className: 'btn primary small' }, fa('fa-solid fa-download'), have.has(h.id) ? ' Neu installieren' : ' Installieren');
+      const install = el('button', { className: 'btn primary small' }, fa('fa-solid fa-download'), isHave(h) ? ' Neu installieren' : ' Installieren');
       install.onclick = async () => {
         if (h.server === 'unsupported' && !(await uiConfirm('Nur für Spieler-Rechner', `„${h.title}“ ist eine reine Client-Mod. Auf dem Server bringt sie nichts und kann ihn sogar am Start hindern. Trotzdem installieren?`, { okText: 'Trotzdem installieren', danger: true, icon: 'fa-solid fa-triangle-exclamation' }))) return;
         installMod(h.id, undefined, install).then((ok) => { if (ok) install.lastChild.textContent = ' Neu installieren'; });
@@ -1802,7 +1804,7 @@ async function searchMods(reset) {
       box.append(el('div', { className: 'mod' },
         h.icon ? el('img', { className: 'mod-icon', src: h.icon, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' }) : el('span', { className: 'mod-icon ph' }, fa('fa-solid fa-puzzle-piece')),
         el('div', { className: 'mod-main' },
-          el('div', { className: 'mod-title' }, el('b', { textContent: h.title }), el('span', { className: 'muted', textContent: ' von ' + h.author }), have.has(h.id) ? el('span', { className: 'tf-on' }, fa('fa-solid fa-check'), 'installiert') : ''),
+          el('div', { className: 'mod-title' }, el('b', { textContent: h.title }), el('span', { className: 'muted', textContent: ' von ' + h.author }), isHave(h) ? el('span', { className: 'tf-on' }, fa('fa-solid fa-check'), 'installiert') : ''),
           el('div', { className: 'mod-desc', textContent: h.description }),
           el('div', { className: 'mod-meta' }, el('span', { className: side[0], title: h.server === 'unsupported' ? 'Läuft nur auf den Rechnern der Spieler, nicht auf dem Server' : 'Läuft auf dem Server' }, fa(side[1]), side[2]), el('span', {}, fa('fa-solid fa-download'), fmtNum(h.downloads)), ...h.categories.slice(0, 4).map((c) => el('span', { className: 'mod-tag', textContent: c })))),
         el('div', { className: 'mod-act' }, install, open, pick)));

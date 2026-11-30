@@ -7,6 +7,8 @@ All notable changes to this project are listed here. The format is based on [Kee
 ## [1.0.5] – 2026-11-29
 
 ### Fixed
+- The console showed "Average time per tick …" lines again and again. The answer to `tick query` is a multi-line message, and only its first line carries a timestamp, so the other lines were not recognized and hidden.
+- **Mods and plugins that were not installed through the panel** (uploaded yourself, or part of an imported server) are now recognized: the panel identifies them by checksum on Modrinth and, for other files, by the ID inside the jar. The search shows them as "installed", the update check covers them, and "Install" replaces the existing file instead of saying it already exists.
 - Linking a Minecraft name ("My account", user management) always said "Mojang is currently unreachable", because the request header was missing after the module split.
 - Saving `server.properties` in the panel failed with "propsCacheT is not defined".
 - The progress display of the server upload stayed at 0 % after the transfer.
@@ -15,6 +17,7 @@ All notable changes to this project are listed here. The format is based on [Kee
 - The console filled up every 30 seconds with "Unknown or incomplete command" and "tps<--[HERE]" when the server does not know `tps` (for example Fabric with a new Minecraft). Newer versions write command responses to the log with the prefix "System chat:", which the detection did not understand. The panel now switches to `tick query` and hides the responses. If the format is not recognized at all, it stops asking after three attempts.
 
 ### Added
+- "Made by Sasa" on the login page and in the side menu, linking to sasa-dev.de.
 - **Upload a server ("first upload"):** On the "Install" page you upload a complete server as `.zip`, `.tar.gz` or `.tgz`. The panel verifies the archive (no unsafe paths or symlinks), extracts it in the background, uses a single root folder as the server folder automatically, detects start file, software and version and asks whether to apply them. An existing server folder is kept as `server.before-import`.
 
 ### Changed

@@ -7,6 +7,8 @@ Alle wichtigen Änderungen an diesem Projekt stehen hier. Das Format orientiert 
 ## [1.0.5] – 2026-11-29
 
 ### Behoben
+- In der Konsole erschienen immer wieder Zeilen „Average time per tick …“. Die Antwort auf `tick query` ist eine mehrzeilige Nachricht, nur die erste Zeile trägt einen Zeitstempel, die übrigen wurden nicht erkannt und nicht ausgeblendet.
+- **Mods und Plugins, die nicht über das Panel installiert wurden** (selbst hochgeladen oder Teil eines übernommenen Servers), werden jetzt erkannt: über die Prüfsumme bei Modrinth, bei anderen Dateien über die Kennung in der Jar-Datei. Die Suche zeigt sie als „installiert“, die Update-Prüfung erfasst sie, und „Installieren“ ersetzt die vorhandene Datei, statt „gibt es schon“ zu melden.
 - Das Verknüpfen eines Minecraft-Namens („Mein Konto“, Benutzerverwaltung) meldete immer „Mojang gerade nicht erreichbar“, weil nach der Aufteilung in Module die Kennung der Anfrage fehlte.
 - Das Speichern der `server.properties` im Panel schlug mit „propsCacheT is not defined“ fehl.
 - Die Fortschrittsanzeige des Server-Uploads blieb nach der Übertragung bei 0 % stehen.
@@ -15,6 +17,7 @@ Alle wichtigen Änderungen an diesem Projekt stehen hier. Das Format orientiert 
 - Die Konsole füllte sich alle 30 Sekunden mit „Unknown or incomplete command“ und „tps<--[HERE]“, wenn der Server kein `tps` kennt (zum Beispiel Fabric mit neuem Minecraft). Neuere Versionen schreiben Befehlsantworten mit dem Vorsatz „System chat:“ ins Log, das hat die Erkennung nicht verstanden. Jetzt schaltet das Panel auf `tick query` um und blendet die Antworten aus. Wird das Format gar nicht erkannt, fragt es nach drei Versuchen nicht mehr nach.
 
 ### Hinzugefügt
+- „Made by Sasa“ auf der Anmeldeseite und im Seitenmenü, verlinkt auf sasa-dev.de.
 - **Server hochladen („First Upload“):** Auf der Seite „Installation“ lädst du einen kompletten Server als `.zip`, `.tar.gz` oder `.tgz` hoch. Das Panel prüft das Archiv (keine unsicheren Pfade oder Symlinks), entpackt es im Hintergrund, nimmt einen einzelnen Wurzelordner automatisch als Server-Ordner, erkennt Start-Datei, Software und Version und fragt, ob es sie übernehmen soll. Ein vorhandener Server-Ordner bleibt als `server.before-import` erhalten.
 
 ### Geändert

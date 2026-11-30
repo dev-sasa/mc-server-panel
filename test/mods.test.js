@@ -35,6 +35,11 @@ before(async () => {
     if ((m = u.pathname.match(/^\/v2\/project\/(\w+)\/version$/))) return json(V()[m[1]] || []);
     if ((m = u.pathname.match(/^\/v2\/project\/(\w+)$/))) return json({ id: m[1], slug: m[1].toLowerCase(), title: 'Titel ' + m[1] });
     if ((m = u.pathname.match(/^\/v2\/version\/(\w+)$/))) return json(Object.values(V()).flat().find((v) => v.id === m[1]) || {});
+    if (u.pathname === '/v2/version_files') { // Prüfsumme -> Version
+      let b = ''; req.on('data', (d) => { b += d; });
+      return req.on('end', () => { const out = {}; for (const h of JSON.parse(b).hashes) if (h === sha(FILES['lib-b-1.jar'])) out[h] = V().BBBB2222[0]; return json(out); });
+    }
+    if (u.pathname === '/v2/projects') return json(JSON.parse(u.searchParams.get('ids')).map((id) => ({ id, slug: id.toLowerCase(), title: 'Lib B' })));
     if (u.pathname === '/v2/version_files/update') {
       let b = ''; req.on('data', (d) => { b += d; });
       return req.on('end', () => { const body = JSON.parse(b); const out = {}; for (const h of body.hashes) if (h === sha(FILES['plug-a-1.0.jar'])) out[h] = V().AAAA1111[0]; return json(out); });
@@ -121,6 +126,23 @@ test('Update-Prüfung, Ersetzen durch neue Version und Entfernen', async () => {
   assert.equal((await a.del('/api/mods/installed?file=' + encodeURIComponent('../../config.json'))).status, 400);
   assert.equal((await a.del('/api/mods/installed?file=lib-b-1.jar')).status, 200);
   assert.deepEqual(fs.readdirSync(dir), ['plug-a-2.0.jar']);
+});
+
+test('Selbst hochgeladene Dateien werden erkannt (Prüfsumme bei Modrinth) und beim Installieren ersetzt', async () => {
+  const dir = path.join(p.serverDir, 'plugins');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'irgendwas.jar'), FILES['lib-b-1.jar']); // gleiche Datei, aber anderer Name und nicht über das Panel installiert
+  fs.writeFileSync(path.join(dir, 'unbekannt.jar'), 'nichts');
+  const r = await a.get('/api/mods/installed');
+  assert.equal(r.status, 200, r.text);
+  const known = r.json.items.find((i) => i.file === 'irgendwas.jar');
+  assert.equal(known.projectId, 'BBBB2222');
+  assert.equal(known.title, 'Lib B');
+  assert.equal(r.json.items.find((i) => i.file === 'unbekannt.jar').projectId, null);
+  // Installieren ersetzt die vorhandene Datei, statt „gibt es schon“ zu melden
+  const i = await a.post('/api/mods/install', { projectId: 'BBBB2222' });
+  assert.equal(i.status, 200, i.text);
+  assert.ok(!fs.existsSync(path.join(dir, 'irgendwas.jar')) || fs.existsSync(path.join(dir, 'lib-b-1.jar')));
 });
 
 test('Rechte: nur mit „Installation“', async () => {
