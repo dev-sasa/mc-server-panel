@@ -84,6 +84,8 @@ main > section:not(.hidden) { animation: pageIn .2s ease-out; }
 .card.narrow { max-width: 680px; }
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 20px; }
 .cols .card { margin: 0; }
+#plLists { grid-template-columns: repeat(2, minmax(0, 1fr)); } /* Spieler: Online, Whitelist, Operatoren, Gebannt als 2×2 */
+@media (max-width: 760px) { #plLists { grid-template-columns: 1fr; } }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
 .card-head h3 { margin: 0; display: flex; align-items: center; gap: 11px; }
 .card-head h3 i { color: var(--accent); width: 20px; text-align: center; }

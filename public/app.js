@@ -1904,7 +1904,7 @@ async function loadMap() {
     mapStep(2, t('Texturen herunterladen erlauben'), t('BlueMap braucht die Texturen von Minecraft für die Karte und lädt sie erst nach deiner Erlaubnis von Mojang herunter. Danach wird die Welt gezeichnet, das dauert je nach Größe eine Weile.'),
       can('install') ? el('button', { className: 'btn primary', onclick: act(async () => { const r = await api('POST', '/api/map/accept', {}); loadMap(); return r; }, (r) => (r.reloaded ? 'Erlaubt, BlueMap wird neu geladen.' : 'Erlaubt. Starte den Server neu.')) }, fa('fa-solid fa-check'), ' ' + t('Erlauben und starten')) : el('span', { className: 'muted', textContent: t('Ein Administrator muss das erlauben.') }));
   } else {
-    mapStep(3, t('{0} startet noch', s.label), s.configFound === false ? t('{0} legt beim ersten Start seine Einstellungen an. Starte den Server neu, falls das schon länger so ist.', s.label) : t('Der Karten-Webserver antwortet noch nicht. Das kann nach dem Start einen Moment dauern. Bleibt die Karte leer, gib in der Konsole „bluemap render“ ein.'));
+    mapStep(3, t('{0} startet noch', s.label), s.configFound === false ? t('{0} legt beim ersten Start seine Einstellungen an. Starte den Server neu, falls das schon länger so ist.', s.label) : t('Der Karten-Webserver antwortet noch nicht. Das kann nach dem Start einen Moment dauern. Ist die Karte noch leer, wird sie gerade gezeichnet: Den Fortschritt zeigt „bluemap maps“ in der Konsole.'));
   }
   mapTimer = setTimeout(loadMap, 5000);
 }

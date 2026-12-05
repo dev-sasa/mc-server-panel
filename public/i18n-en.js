@@ -1062,7 +1062,7 @@ window.I18N_EN = { exact: {
   "Erlaubt. Starte den Server neu.": "Allowed. Restart the server.",
   "{0} startet noch": "{0} is still starting",
   "{0} legt beim ersten Start seine Einstellungen an. Starte den Server neu, falls das schon länger so ist.": "{0} creates its settings on first start. Restart the server if this has been the case for a while.",
-  "Der Karten-Webserver antwortet noch nicht. Das kann nach dem Start einen Moment dauern. Bleibt die Karte leer, gib in der Konsole „bluemap render“ ein.": "The map web server is not responding yet. This can take a moment after the start. If the map stays empty, type “bluemap render” in the console.",
+  "Der Karten-Webserver antwortet noch nicht. Das kann nach dem Start einen Moment dauern. Ist die Karte noch leer, wird sie gerade gezeichnet: Den Fortschritt zeigt „bluemap maps“ in der Konsole.": "The map web server is not responding yet. This can take a moment after the start. If the map is still empty it is being drawn right now: “bluemap maps” in the console shows the progress.",
   "BlueMap hat noch keine Einstellungen angelegt. Starte den Server einmal mit dem Plugin und versuche es dann erneut.": "BlueMap has not created its settings yet. Start the server once with the plugin and try again.",
   "Es ist keine Karten-Software installiert.": "No map software is installed.",
   "Die Karte antwortet gerade nicht. Läuft der Server, und hat die Karten-Software ihren Webserver gestartet?": "The map is not responding right now. Is the server running, and has the map software started its web server?",
@@ -1070,4 +1070,7 @@ window.I18N_EN = { exact: {
   "Server starten": "Start server",
   "Texturen erlauben": "Allow textures",
   "Karte ansehen": "View map",
+  "Sortieren nach": "Sort by",
+  "Reihenfolge umkehren": "Reverse order",
+  "Name": "Name",
 } };
