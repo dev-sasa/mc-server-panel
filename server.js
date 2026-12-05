@@ -23,6 +23,7 @@ require('./routes/logs');
 require('./routes/changelog');
 require('./routes/backups');
 require('./routes/uploads');
+require('./routes/map');
 require('./lib/schedule');
 
 

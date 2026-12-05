@@ -314,8 +314,8 @@ sidebar.addEventListener('mouseout', () => sideTip.classList.remove('show'));
 sidebar.addEventListener('scroll', () => sideTip.classList.remove('show'));
 
 /* ---------- Tabs (jede Seite hat eine eigene Adresse) ---------- */
-const ROUTES = { console: 'konsole', settings: 'einstellungen', files: 'dateien', players: 'spieler', backups: 'backups', install: 'installation', mods: 'mods', logs: 'logs', account: 'konto', changelog: 'changelog', panel: 'panel', users: 'benutzer', audit: 'protokoll' };
-const TAB_TITLE = { console: 'Konsole', settings: 'Einstellungen', files: 'Dateien', players: 'Spieler', backups: 'Backups', install: 'Installation', mods: 'Mods & Plugins', logs: 'Logs', account: 'Mein Konto', changelog: 'Changelog', panel: 'Panel', users: 'Benutzer', audit: 'Protokoll' };
+const ROUTES = { console: 'konsole', settings: 'einstellungen', files: 'dateien', players: 'spieler', backups: 'backups', install: 'installation', mods: 'mods', map: 'karte', logs: 'logs', account: 'konto', changelog: 'changelog', panel: 'panel', users: 'benutzer', audit: 'protokoll' };
+const TAB_TITLE = { console: 'Konsole', settings: 'Einstellungen', files: 'Dateien', players: 'Spieler', backups: 'Backups', install: 'Installation', mods: 'Mods & Plugins', map: 'Live-Karte', logs: 'Logs', account: 'Mein Konto', changelog: 'Changelog', panel: 'Panel', users: 'Benutzer', audit: 'Protokoll' };
 const tabFromPath = () => Object.keys(ROUTES).find((k) => '/' + ROUTES[k] === location.pathname.replace(/\/+$/, '')) || 'console';
 let currentTab = 'console';
 function showTab(t, push = true) {
@@ -340,7 +340,7 @@ window.addEventListener('popstate', () => {
   showTab(canAnyOf($(`#tabs a[data-tab=${t}]`).dataset.perm) ? t : 'console', false);
 });
 function loadTab(t) {
-  ({ settings: loadProps, files: () => loadFiles(cwd), players: loadPlayers, backups: loadBackups, install: () => { loadInstall(); api('GET', '/api/server/import-status').then((s) => { if (s.state === 'running') watchImport(Date.now()); }).catch(() => {}); }, mods: loadMods, logs: loadLogs, account: loadAccount, changelog: loadChangelog, panel: () => { loadConfig(); loadDiscord(); loadWebhook(); }, users: loadUsers, audit: () => loadAudit(true) })[t]?.();
+  ({ settings: loadProps, files: () => loadFiles(cwd), players: loadPlayers, backups: loadBackups, install: () => { loadInstall(); api('GET', '/api/server/import-status').then((s) => { if (s.state === 'running') watchImport(Date.now()); }).catch(() => {}); }, mods: loadMods, map: loadMap, logs: loadLogs, account: loadAccount, changelog: loadChangelog, panel: () => { loadConfig(); loadDiscord(); loadWebhook(); }, users: loadUsers, audit: () => loadAudit(true) })[t]?.();
 }
 
 /* ---------- WebSocket / Konsole / Dashboard ---------- */
@@ -1862,6 +1862,53 @@ $('#modCheck').onclick = act(async () => {
   await loadModsInstalled();
   return updates;
 }, (u) => (u.length ? `${u.length} Update${u.length > 1 ? 's' : ''} gefunden.` : 'Alles auf dem neuesten Stand.'));
+
+/* ---------- Live-Karte ---------- */
+let mapTimer = null, mapShown = false;
+// Platzhalter-Karte als Bild (nur eigener, fester Text, keine Eingaben)
+const MAP_ART = '<svg viewBox="0 0 240 170" aria-hidden="true"><defs><linearGradient id="mg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".28"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".06"/></linearGradient></defs><rect x="4" y="4" width="232" height="162" rx="16" fill="url(#mg)" stroke="var(--line)"/><g stroke="var(--line)" stroke-width="1" opacity=".9"><path d="M4 56h232M4 112h232M82 4v162M160 4v162"/></g><path d="M22 124c26-30 44-8 64-30s38-44 66-22 40 6 64-18" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round" opacity=".55"/><g fill="var(--accent)"><rect x="34" y="38" width="26" height="18" rx="4" opacity=".35"/><rect x="170" y="108" width="34" height="22" rx="4" opacity=".3"/><rect x="110" y="70" width="20" height="14" rx="3" opacity=".4"/></g><g><circle cx="148" cy="66" r="8" fill="#ef6a6a"/><circle cx="148" cy="66" r="3" fill="#fff"/><circle cx="76" cy="104" r="8" fill="#4cc38a"/><circle cx="76" cy="104" r="3" fill="#fff"/></g></svg>';
+// Ablauf: aktueller Schritt hervorgehoben (0 Installieren, 1 Server starten, 2 Texturen erlauben, 3 Karte)
+function mapStep(step, title, text, ...buttons) {
+  const steps = ['Installieren', 'Server starten', 'Texturen erlauben', 'Karte ansehen'];
+  const box = $('#mapSetup'); box.textContent = '';
+  const art = el('div', { className: 'map-art' }); art.innerHTML = MAP_ART;
+  box.append(el('div', { className: 'map-hero' }, art,
+    el('div', { className: 'map-copy' },
+      el('ol', { className: 'map-steps' }, ...steps.map((s, i) => el('li', { className: i < step ? 'done' : i === step ? 'now' : '' }, el('span', { className: 'n' }, i < step ? fa('fa-solid fa-check') : String(i + 1)), t(s)))),
+      el('h3', { textContent: title }),
+      el('p', { className: 'muted', textContent: text }),
+      el('div', { className: 'map-actions' }, ...buttons))));
+}
+async function loadMap() {
+  clearTimeout(mapTimer);
+  if (currentTab !== 'map') return;
+  let s;
+  try { s = await api('GET', '/api/map/status'); } catch (e) { toast(e.message, 'err'); return; }
+  const setup = $('#mapSetup'), wrap = $('#mapFrameWrap'), tools = $('#mapTools');
+  const online = s.online;
+  setup.classList.toggle('hidden', online); wrap.classList.toggle('hidden', !online); tools.classList.toggle('hidden', !online);
+  if (online) {
+    if (!mapShown) { $('#mapFrame').src = '/map/'; mapShown = true; }
+    mapTimer = setTimeout(loadMap, 30000); // erkennt, wenn die Karte ausfällt
+    return;
+  }
+  mapShown = false; $('#mapFrame').removeAttribute('src');
+  if (!s.installed) {
+    const btns = [];
+    if (can('install')) btns.push(el('button', { className: 'btn primary', onclick: async (ev) => { if (await installMod(s.projectId, undefined, ev.currentTarget)) loadMap(); } }, fa('fa-solid fa-download'), ' ' + t('BlueMap installieren')));
+    else btns.push(el('span', { className: 'muted', textContent: t('Ein Administrator muss BlueMap installieren.') }));
+    mapStep(0, t('Noch keine Karte eingerichtet'), t('BlueMap zeichnet die ganze Welt als Karte, die du hier im Panel ansiehst. Es wird als Mod bzw. Plugin im Minecraft-Server installiert.'), ...btns);
+  } else if (!s.serverRunning) {
+    mapStep(1, t('Der Server läuft nicht'), t('{0} ist installiert. Starte den Server, dann erscheint die Karte hier.', s.label));
+  } else if (s.needsAccept) {
+    mapStep(2, t('Texturen herunterladen erlauben'), t('BlueMap braucht die Texturen von Minecraft für die Karte und lädt sie erst nach deiner Erlaubnis von Mojang herunter. Danach wird die Welt gezeichnet, das dauert je nach Größe eine Weile.'),
+      can('install') ? el('button', { className: 'btn primary', onclick: act(async () => { const r = await api('POST', '/api/map/accept', {}); loadMap(); return r; }, (r) => (r.reloaded ? 'Erlaubt, BlueMap wird neu geladen.' : 'Erlaubt. Starte den Server neu.')) }, fa('fa-solid fa-check'), ' ' + t('Erlauben und starten')) : el('span', { className: 'muted', textContent: t('Ein Administrator muss das erlauben.') }));
+  } else {
+    mapStep(3, t('{0} startet noch', s.label), s.configFound === false ? t('{0} legt beim ersten Start seine Einstellungen an. Starte den Server neu, falls das schon länger so ist.', s.label) : t('Der Karten-Webserver antwortet noch nicht. Das kann nach dem Start einen Moment dauern. Bleibt die Karte leer, gib in der Konsole „bluemap render“ ein.'));
+  }
+  mapTimer = setTimeout(loadMap, 5000);
+}
+$('#mapReload').onclick = () => { const f = $('#mapFrame'); f.src = '/map/'; };
 
 /* ---------- Logs ---------- */
 const lg = { offset: 0, loading: false, files: null, timer: null };
