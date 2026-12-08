@@ -17,7 +17,6 @@ All notable changes to this project are listed here. The format is based on [Kee
 - The console filled up every 30 seconds with "Unknown or incomplete command" and "tps<--[HERE]" when the server does not know `tps` (for example Fabric with a new Minecraft). Newer versions write command responses to the log with the prefix "System chat:", which the detection did not understand. The panel now switches to `tick query` and hides the responses. If the format is not recognized at all, it stops asking after three attempts.
 
 ### Added
-- **Live map:** New page "Live map" with the whole world as a map and players in real time. The panel installs BlueMap with one click (Modrinth), asks for the one-time permission to download the Minecraft textures, and shows the map inside the panel. It is served through the panel (`/map/`) for logged-in users only, so the map port does not have to be opened. An already installed Dynmap is detected as well. `MCPANEL_MAP_PORT` changes the port the map software listens on (BlueMap 8100, Dynmap 8123).
 - "Made by Sasa" on the login page and in the side menu, linking to sasa-dev.de.
 - **Upload a server ("first upload"):** On the "Install" page you upload a complete server as `.zip`, `.tar.gz` or `.tgz`. The panel verifies the archive (no unsafe paths or symlinks), extracts it in the background, uses a single root folder as the server folder automatically, detects start file, software and version and asks whether to apply them. An existing server folder is kept as `server.before-import`.
 

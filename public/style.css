@@ -345,24 +345,6 @@ dialog::backdrop { background: rgba(5, 8, 14, .62); backdrop-filter: blur(2px); 
 @media (max-width: 560px) { .toast { left: 14px; right: 14px; max-width: none; } }
 
 /* ---------- Login ---------- */
-.map-frame { height: calc(100vh - 190px); min-height: 420px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: #0b1222; box-shadow: var(--shadow); }
-.map-frame iframe { width: 100%; height: 100%; border: 0; display: block; }
-.map-tools { display: flex; gap: 8px; }
-.map-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
-.map-setup { padding: 0; overflow: hidden; }
-.map-hero { display: grid; grid-template-columns: minmax(200px, 300px) 1fr; gap: 34px; align-items: center; padding: 34px 38px; background: radial-gradient(900px 300px at 0% 0%, var(--accent-soft), transparent 70%); }
-.map-art svg { width: 100%; height: auto; display: block; filter: drop-shadow(0 14px 30px rgba(0, 0, 0, .25)); }
-.map-copy h3 { margin: 18px 0 8px; font-size: 1.35rem; }
-.map-copy p { margin: 0; max-width: 520px; line-height: 1.55; }
-.map-copy .map-actions { justify-content: flex-start; margin-top: 20px; }
-.map-steps { list-style: none; display: flex; flex-wrap: wrap; gap: 8px 6px; margin: 0; padding: 0; font-size: .8rem; color: var(--muted); }
-.map-steps li { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px 4px 5px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel2); }
-.map-steps .n { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--line); font-size: .7rem; font-weight: 700; color: var(--text); }
-.map-steps .done { color: var(--text); }
-.map-steps .done .n { background: #2f8f64; color: #fff; }
-.map-steps .now { color: var(--text); border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
-.map-steps .now .n { background: var(--accent-bg); color: #fff; }
-@media (max-width: 760px) { .map-hero { grid-template-columns: 1fr; padding: 24px 20px; gap: 20px; } .map-art { max-width: 240px; } }
 .made-by { display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: .78rem; color: var(--muted); text-decoration: none; opacity: .8; transition: opacity .15s, color .15s; }
 .made-by:hover, .made-by:focus-visible { opacity: 1; color: var(--text); text-decoration: underline; }
 .made-by i { color: #e25563; font-size: .72rem; }
