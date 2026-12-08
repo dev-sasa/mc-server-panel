@@ -36,7 +36,7 @@ async function createBackup(prefix = 'backup') {
       const base = path.resolve(config.serverDir);
       const baseName = path.basename(base);
       const excludes = (config.backupExclude || []).map((p) => `--exclude=${baseName}/${p}`);
-      await run('tar', ['-czf', file, ...excludes, '-C', path.dirname(base), baseName]);
+      await run('nice', ['-n', '19', 'tar', '-czf', file, ...excludes, '-C', path.dirname(base), baseName]);
     } catch (e) {
       await fsp.unlink(file).catch(() => {}); // halbfertige Datei nicht liegen lassen
       throw e;
